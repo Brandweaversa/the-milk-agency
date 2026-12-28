@@ -12,6 +12,8 @@ export const metadata: Metadata = {
   title: "MallCast — Mall Digital Signage",
   description:
     "Rotate advertising banners on mall TV screens and manage everything remotely: banners, playlists, animations and screens.",
+  // Admin-configurable app icon (falls back to the built-in MallCast icon)
+  icons: { icon: "/api/branding/icon", apple: "/api/branding/icon" },
 }
 
 export const viewport: Viewport = {

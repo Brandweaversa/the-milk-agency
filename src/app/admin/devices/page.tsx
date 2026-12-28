@@ -4,12 +4,13 @@ import { Suspense, useCallback, useEffect, useState } from "react"
 import { useSearchParams } from "next/navigation"
 import {
   MonitorSmartphone,
+  Play,
+  Power,
   RefreshCw,
   RotateCcw,
   Trash2,
   Pencil,
   Copy,
-  LoaderCircle,
   QrCode,
 } from "lucide-react"
 import {
@@ -109,13 +110,24 @@ function DevicesContent() {
     }
   }
 
-  async function sendCommand(device: Device, command: "refresh" | "restart") {
+  async function sendCommand(
+    device: Device,
+    command: "refresh" | "restart" | "hardrestart" | "launch"
+  ) {
+    const messages: Record<string, string> = {
+      refresh: "Refresh requested — playlist re-loads seamlessly",
+      restart:
+        "Soft restart requested — applied in the background, playback continues without interruption",
+      hardrestart: "Hard reload requested — the player page reloads once",
+      launch:
+        "Launch queued — this screen will start playing as soon as it powers on and connects",
+    }
     try {
       await jfetch(`/api/admin/devices/${device.id}/command`, {
         method: "POST",
         body: JSON.stringify({ command }),
       })
-      toast("ok", command === "refresh" ? "Refresh requested" : "Restart requested")
+      toast("ok", messages[command] ?? "Command sent")
       await load()
     } catch (e) {
       toast("err", (e as Error).message)
@@ -295,7 +307,14 @@ function DevicesContent() {
             </select>
             <button
               className="g-btn g-btn-sm"
-              title="Reload playlist on this screen"
+              title="Launch — resumes playback as soon as this screen powers on and connects (use after a power outage)"
+              onClick={() => sendCommand(d, "launch")}
+            >
+              <Play className="h-3.5 w-3.5" /> Launch
+            </button>
+            <button
+              className="g-btn g-btn-sm"
+              title="Reload playlist on this screen (seamless)"
               disabled={!online}
               onClick={() => sendCommand(d, "refresh")}
             >
@@ -303,11 +322,19 @@ function DevicesContent() {
             </button>
             <button
               className="g-btn g-btn-sm"
-              title="Restart the player page"
+              title="Soft restart — re-applies everything in the background; playback never stops and the screen never flashes"
               disabled={!online}
               onClick={() => sendCommand(d, "restart")}
             >
               <RotateCcw className="h-3.5 w-3.5" /> Restart
+            </button>
+            <button
+              className="g-btn g-btn-sm"
+              title="Hard reload — full page reload; only for stubborn browser glitches"
+              disabled={!online}
+              onClick={() => sendCommand(d, "hardrestart")}
+            >
+              <Power className="h-3.5 w-3.5" />
             </button>
             <button
               className="g-btn g-btn-sm"

@@ -209,7 +209,33 @@ itself by a permanent ID stored in the browser.
   On boot it starts instantly from its cached playlist, then updates in the background.
 - The screen reports a **heartbeat every 10 seconds** — the Screens page shows online/offline,
   what's currently playing, model, resolution and orientation.
-- Fully Kiosk's auto-reload + the remote Restart command cover long-run browser issues.
+- Fully Kiosk's auto-reload + the remote commands cover long-run browser issues.
+
+## Remote commands & power outages
+
+| Button | What it does |
+|---|---|
+| **Launch** | Queues a launch command. The moment the box powers on and reconnects (heartbeat), it resumes playback, re-locks the screen and re-enters fullscreen — zero interaction. Use this after power outages. It works even while the screen shows offline. |
+| **Refresh** | Re-pulls the playlist seamlessly — the show keeps playing. |
+| **Restart** | **Soft restart** — everything (playlist, settings, branding) is re-applied in the background while the current banner keeps playing. No flash, no reload, no jump back to banner 1. |
+| **Hard reload** (power icon) | Full page reload — only for stubborn browser glitches. The page background is dark, so there is no white flash. |
+
+For a **full cold start after power outage**, configure the kiosk browser on the TV box to reopen
+the page automatically when the box boots (Fully Kiosk: *Settings → Device Management → Launch on
+boot / Keep screen on / Restart app on crash*; most TV box launchers can also pin the browser).
+Once the browser opens `/display`, the app starts instantly from cache — no waiting.
+
+## Branding & splash screen
+
+Settings → **Branding & splash screen**:
+
+- **App icon** — shown as the browser/favicon icon on every device and as the default splash icon.
+  Upload an image (PNG/JPG/WebP/SVG) or paste a URL; "Default" restores the built-in MallCast icon.
+- **Splash icon** — the big icon on the TV while the app starts (defaults to the app icon).
+- **Splash background** — solid color behind the splash, or the default dark navy.
+- **Icon size** — slider 64–480 px for the splash icon.
+
+Changes save via **Save settings** and hot-apply to all TVs within ~10 seconds.
 
 ## Upgrading an existing deployment
 

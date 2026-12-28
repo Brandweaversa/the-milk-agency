@@ -2,13 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
-  MonitorPlay,
   WifiOff,
   RefreshCw,
   Maximize,
   Volume2,
   LoaderCircle,
-  TvMinimal,
 } from "lucide-react"
 import { resolveTransition } from "@/lib/animations"
 
@@ -39,6 +37,7 @@ type PlaylistData = {
   siteName: string
   deviceName: string
   orientation: Orientation
+  branding: Branding
   settings: DisplaySettings
   items: DisplayItem[]
 }
@@ -48,11 +47,19 @@ type RegisterResponse = {
   pairingCode: string
   deviceName: string
   orientation: Orientation
+  branding: Branding
   command: string
   mall: MallInfo | null
 }
 type MallInfo = { id: number; name: string; settings: DisplaySettings; version: string | null }
 type Phase = "boot" | "pairing" | "playing" | "empty" | "offline"
+type Branding = {
+  siteName: string
+  iconUrl: string
+  splashIconUrl: string
+  splashBg: string
+  iconSize: number
+}
 type Layer = {
   uid: number
   item: DisplayItem
@@ -65,6 +72,14 @@ const HEARTBEAT_MS = 10_000 // playing — content updates land within ~10 s
 const PAIRING_POLL_MS = 5_000
 const PRELOAD_CONCURRENCY = 3
 const PRELOAD_VIDEOS_AHEAD = 2 // only warm the next few videos (TV boxes have little RAM)
+
+const DEFAULT_BRANDING: Branding = {
+  siteName: "MallCast",
+  iconUrl: "/mallcast-icon.svg",
+  splashIconUrl: "/mallcast-icon.svg",
+  splashBg: "",
+  iconSize: 160,
+}
 
 function uuid(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
@@ -92,6 +107,7 @@ export default function DisplayPage() {
   const [fsActive, setFsActive] = useState(false)
   const [layers, setLayers] = useState<Layer[]>([])
   const [deviceOrientation, setDeviceOrientation] = useState<Orientation>("auto")
+  const [branding, setBranding] = useState<Branding>(DEFAULT_BRANDING)
   const [vp, setVp] = useState({ w: 0, h: 0 })
 
   const idxRef = useRef(0)
@@ -103,7 +119,6 @@ export default function DisplayPage() {
   const phaseRef = useRef<Phase>("boot")
   const currentBannerNameRef = useRef<string | null>(null)
   const pendingAckRef = useRef(false)
-  const lastRestartRef = useRef(0)
   const deviceIdRef = useRef<string | null>(null)
   const loadingPlaylistRef = useRef(false)
 
@@ -336,6 +351,9 @@ export default function DisplayPage() {
         }
         if (!res.ok) throw new Error(String(res.status))
         const data = (await res.json()) as PlaylistData
+        if (data.branding && typeof data.branding === "object") {
+          setBranding((b) => ({ ...b, ...data.branding }))
+        }
         window.localStorage.setItem(`mc_playlist_${id}`, JSON.stringify(data))
         applyConfig(data, force)
         setConnectionLost(false)
@@ -359,6 +377,41 @@ export default function DisplayPage() {
     },
     [applyConfig, setPhaseBoth]
   )
+
+  /* ---------- soft restart / launch recovery (no flash, no reload) ----------
+     The screen keeps playing whatever is on it while everything is re-pulled
+     and re-applied in the background via the normal hot-swap path. */
+
+  async function softRestart() {
+    try {
+      await loadPlaylist(true) // force re-fetch + re-apply — current show continues
+    } catch {
+      /* keep playing whatever is cached */
+    }
+    try {
+      const nav = navigator as Navigator & {
+        wakeLock?: { request: (t: "screen") => Promise<unknown> }
+      }
+      if (document.visibilityState === "visible") await nav.wakeLock?.request("screen")
+    } catch {
+      /* unsupported */
+    }
+  }
+
+  async function launchRecover() {
+    // Used after a power outage / kiosk browser relaunch: get back to playback
+    // with zero interaction — resume playlist, re-lock the screen, re-fullscreen.
+    setConnectionLost(false)
+    await softRestart()
+    try {
+      const el = document.documentElement
+      if (!document.fullscreenElement && el.requestFullscreen) {
+        el.requestFullscreen().catch(() => {})
+      }
+    } catch {
+      /* unsupported */
+    }
+  }
 
   /* ---------- heartbeat / pairing / commands ---------- */
 
@@ -384,8 +437,13 @@ export default function DisplayPage() {
         setConnectionLost(false)
         setPairingCode(data.pairingCode)
         if (typeof data.orientation === "string") setDeviceOrientation(data.orientation)
+        if (data.branding && typeof data.branding === "object") {
+          setBranding((b) => ({ ...b, ...data.branding }))
+        }
 
-        /* remote commands */
+        /* remote commands — each one is ACKNOWLEDGED FIRST so the command is
+           cleared server-side before we act on it (the old reload-first logic
+           caused an endless flash-reload loop until someone sent Refresh) */
         if (data.command === "refresh" && !ack) {
           pendingAckRef.current = true
           await loadPlaylist(true)
@@ -393,12 +451,20 @@ export default function DisplayPage() {
         }
         if (data.command === "restart" && !ack) {
           pendingAckRef.current = true
-          if (Date.now() - lastRestartRef.current > 20_000) {
-            lastRestartRef.current = Date.now()
-            setTimeout(() => window.location.reload(), 300)
-            return
-          }
-          await register(true) // recently restarted — just acknowledge
+          await register(true) // clear the command in the DB first
+          await softRestart() // background refresh — playback never stops, no flash
+          return
+        }
+        if (data.command === "hardrestart" && !ack) {
+          pendingAckRef.current = true
+          await register(true) // clear the command, then reload the page
+          window.location.reload()
+          return
+        }
+        if (data.command === "launch" && !ack) {
+          pendingAckRef.current = true
+          await register(true) // clear the command
+          await launchRecover() // power-outage recovery — resume + fullscreen
           return
         }
         if (ack) pendingAckRef.current = false
@@ -626,12 +692,34 @@ export default function DisplayPage() {
       : {}),
   } as React.CSSProperties
 
+  /* branded splash — admin-configured icon + background on all app-level screens */
+  const markSize = Math.min(branding.iconSize, 96)
+  const splashStyle = {
+    ...stageStyle,
+    ...(branding.splashBg ? { background: branding.splashBg } : {}),
+  } as React.CSSProperties
+
   if (phase === "boot") {
     return (
-      <main className="player flex items-center justify-center" style={stageStyle}>
-        <div className="flex flex-col items-center gap-4 text-white/80">
-          <LoaderCircle className="h-9 w-9 animate-spin" />
-          <p className="text-sm tracking-wide">Starting MallCast…</p>
+      <main
+        className="player flex items-center justify-center"
+        style={splashStyle}
+      >
+        <div className="flex flex-col items-center gap-8 px-8 text-center">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={branding.splashIconUrl}
+            alt=""
+            className="object-contain drop-shadow-[0_10px_40px_rgba(86,140,255,0.35)]"
+            style={{ width: branding.iconSize, height: branding.iconSize }}
+            draggable={false}
+          />
+          <div>
+            <p className="text-3xl font-bold text-white sm:text-4xl">{branding.siteName}</p>
+            <p className="mt-4 inline-flex items-center gap-2 text-sm tracking-wide text-white/70">
+              <LoaderCircle className="h-4 w-4 animate-spin" /> Starting…
+            </p>
+          </div>
         </div>
       </main>
     )
@@ -639,10 +727,19 @@ export default function DisplayPage() {
 
   if (phase === "offline") {
     return (
-      <main className="player flex items-center justify-center" style={stageStyle}>
+      <main className="player flex items-center justify-center" style={splashStyle}>
         <div className="glass-strong max-w-md p-10 text-center text-white">
-          <WifiOff className="mx-auto h-10 w-10 text-warn" />
-          <h1 className="mt-4 text-2xl font-bold">Cannot reach MallCast</h1>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={branding.splashIconUrl}
+            alt=""
+            className="mx-auto object-contain"
+            style={{ width: markSize, height: markSize }}
+            draggable={false}
+          />
+          <h1 className="mt-5 flex items-center justify-center gap-2 text-2xl font-bold">
+            <WifiOff className="h-6 w-6 text-warn" /> Cannot reach {branding.siteName}
+          </h1>
           <p className="mt-2 text-sm text-white/70">
             Check the internet connection on this TV box. Playback will retry automatically every
             few seconds.
@@ -660,13 +757,20 @@ export default function DisplayPage() {
 
   if (phase === "pairing") {
     return (
-      <main className="player flex items-center justify-center" style={stageStyle}>
+      <main className="player flex items-center justify-center" style={splashStyle}>
         <div className="glass-strong max-w-xl p-10 text-center text-white sm:p-14">
-          <TvMinimal className="mx-auto h-10 w-10 text-accent" />
-          <h1 className="mt-4 text-2xl font-bold sm:text-3xl">Pair this screen</h1>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={branding.splashIconUrl}
+            alt=""
+            className="mx-auto object-contain"
+            style={{ width: markSize, height: markSize }}
+            draggable={false}
+          />
+          <h1 className="mt-5 text-2xl font-bold sm:text-3xl">Pair this screen</h1>
           <p className="mt-2 text-sm text-white/70">
-            Assign this screen to a mall in the MallCast admin dashboard (Screens section) using
-            this pairing code:
+            Assign this screen to a mall in the {branding.siteName} admin dashboard (Screens
+            section) using this pairing code:
           </p>
           <div className="mx-auto mt-7 w-fit rounded-2xl border border-white/25 bg-white/10 px-10 py-6 font-mono text-6xl font-bold tracking-[0.3em] text-white shadow-[0_0_40px_rgba(86,140,255,0.35)]">
             {pairingCode ?? "······"}
@@ -681,13 +785,20 @@ export default function DisplayPage() {
 
   if (phase === "empty") {
     return (
-      <main className="player flex items-center justify-center" style={stageStyle}>
+      <main className="player flex items-center justify-center" style={splashStyle}>
         <div className="glass-strong max-w-md p-10 text-center text-white">
-          <MonitorPlay className="mx-auto h-10 w-10 text-accent2" />
-          <h1 className="mt-4 text-2xl font-bold">{mallName || "This mall"}</h1>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={branding.splashIconUrl}
+            alt=""
+            className="mx-auto object-contain"
+            style={{ width: markSize, height: markSize }}
+            draggable={false}
+          />
+          <h1 className="mt-5 text-2xl font-bold">{mallName || branding.siteName}</h1>
           <p className="mt-2 text-sm text-white/70">
-            No banners in this mall&apos;s playlist yet. Build the playlist in the MallCast admin
-            dashboard and this screen starts playing automatically.
+            No banners in this mall&apos;s playlist yet. Build the playlist in the admin dashboard
+            and this screen starts playing automatically.
           </p>
         </div>
       </main>

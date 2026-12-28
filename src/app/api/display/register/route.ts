@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { computePlaylistVersion } from "@/lib/version"
+import { getSettings, resolveBranding } from "@/lib/settings"
 
 const CODE_ALPHABET = "3456789ABCDEFGHJKMNPQRSTUVWX" // no easily-confused characters
 
@@ -68,6 +69,8 @@ export async function POST(request: Request) {
   }
   if (!device) return NextResponse.json({ error: "Could not register device" }, { status: 500 })
 
+  const branding = resolveBranding(await getSettings())
+
   let mall = null
   if (device.mallId) {
     const found = await prisma.mall.findUnique({
@@ -76,8 +79,9 @@ export async function POST(request: Request) {
     })
     if (found && found.isActive) {
       // Content-hash version: identical to what /api/display/playlist returns.
-      // Any banner edit, mall setting change or playlist change produces a new
-      // version here, and the TV picks it up on this heartbeat (≤10 s).
+      // Any banner edit, mall setting change, playlist change or branding
+      // change produces a new version here, and the TV picks it up on this
+      // heartbeat (≤10 s).
       const items = found.playlist
         ? await prisma.playlistItem.findMany({
             where: { playlistId: found.playlist.id, banner: { isActive: true } },
@@ -96,7 +100,7 @@ export async function POST(request: Request) {
           showClock: found.showClock,
           timezone: found.timezone,
         },
-        version: found.playlist ? computePlaylistVersion(found, items) : null,
+        version: found.playlist ? computePlaylistVersion(found, items, branding) : null,
       }
     }
   }
@@ -107,6 +111,7 @@ export async function POST(request: Request) {
     pairingCode: device.pairingCode,
     deviceName: device.name,
     orientation: device.orientation,
+    branding,
     command: device.command,
     mall,
   })

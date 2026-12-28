@@ -23,8 +23,11 @@ NextAuth v5 (credentials, JWT sessions) · Vercel Blob for media · deployable o
 - **Playlists** — drag & drop builder: drag banners from the library into the ordered playlist,
   reorder by dragging, per-banner duration + animation overrides, live on save.
 - **Screens** — auto-registration with 6-digit pairing codes, online/offline status, current banner,
-  assign to mall, **orientation (auto / portrait / landscape)**, remote Refresh / Restart commands,
-  rename, remove.
+  assign to mall, **orientation (auto / portrait / landscape)**, remote Launch / Refresh /
+  **soft Restart** (no flash — playback continues) / Hard reload commands, rename, remove.
+- **Power-outage recovery** — a queued **Launch** command resumes playback (and re-fullscreens) the
+  moment the box powers back and reconnects; the player itself boots instantly from its cached
+  playlist, so a restored box is back on banner 1 within a second of the browser opening.
 - **Instant background updates** — the playlist version is a content hash, so ANY change (banner
   edited / hidden / deleted, mall settings, playlist order) reaches every TV within ~10 s: the player
   keeps running, pre-loads the new media in the background and hot-swaps it at the next transition —
@@ -32,6 +35,9 @@ NextAuth v5 (credentials, JWT sessions) · Vercel Blob for media · deployable o
 - **Animations** — 19 transition styles (fade, slides, zooms, Ken Burns, flips, cube, blur, wipes,
   reveal, bounce, ripple) plus **Random (shuffle all)**. Global defaults, per-mall settings and
   per-banner overrides; speed slider 150–5000 ms.
+- **Branding** — admin-set app icon (browser tab + default splash), splash icon, splash background
+  color and icon size (Settings → Branding). Built-in MallCast default icon when unset; changes
+  hot-apply to every TV within ~10 seconds.
 - **Resilience** — instant start from the cached playlist (no boot wait), playlist + media cached in
   the browser, playback continues when the internet drops, automatic reconnect, wake-lock keeps the
   screen on, fullscreen helper, new banners are pre-loaded before they are shown.

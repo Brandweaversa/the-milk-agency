@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
-import { getSettings } from "@/lib/settings"
+import { getSettings, resolveBranding } from "@/lib/settings"
 import { computePlaylistVersion } from "@/lib/version"
 
 /**
@@ -37,14 +37,16 @@ export async function GET(request: Request) {
   })
 
   const site = await getSettings()
+  const branding = resolveBranding(site)
 
   return NextResponse.json(
     {
-      version: computePlaylistVersion(mall, items),
+      version: computePlaylistVersion(mall, items, branding),
       mallName: mall.name,
       siteName: site.siteName,
       deviceName: device.name,
       orientation: device.orientation,
+      branding,
       settings: {
         duration: mall.defaultDuration,
         transition: mall.transition,

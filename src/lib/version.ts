@@ -24,6 +24,14 @@ type VersionItem = {
   banner: VersionBanner
 }
 
+type VersionBranding = {
+  siteName: string
+  iconUrl: string
+  splashIconUrl: string
+  splashBg: string
+  iconSize: number
+}
+
 type VersionMall = {
   name: string
   defaultDuration: number
@@ -47,12 +55,16 @@ function fnv1a(input: string, seed = 0x811c9dc5): string {
 /**
  * Canonical version string for a mall's playback content.
  * Two different hashes are concatenated (16 hex chars) to make collisions
- * practically impossible. Format: "c1:<hash><hash>" — bump the prefix if the
+ * practically impossible. Format: "v3:<hash><hash>" — bump the prefix if the
  * payload shape ever changes so all screens refresh once.
  */
-export function computePlaylistVersion(mall: VersionMall, items: VersionItem[]): string {
+export function computePlaylistVersion(
+  mall: VersionMall,
+  items: VersionItem[],
+  branding?: VersionBranding
+): string {
   const parts = [
-    "v2",
+    "v3",
     mall.name,
     mall.defaultDuration,
     mall.transition,
@@ -78,6 +90,12 @@ export function computePlaylistVersion(mall: VersionMall, items: VersionItem[]):
       ].join("~")
     )
   }
+  /* branding (splash icon / background / size) — changing it updates TVs too */
+  if (branding) {
+    parts.push(
+      ["b", branding.siteName, branding.iconUrl, branding.splashIconUrl, branding.splashBg, branding.iconSize].join("~")
+    )
+  }
   const payload = parts.join("|")
-  return `c1:${fnv1a(payload)}${fnv1a(payload, 0x9dc5811c)}`
+  return `v3:${fnv1a(payload)}${fnv1a(payload, 0x9dc5811c)}`
 }

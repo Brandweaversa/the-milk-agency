@@ -1,5 +1,12 @@
 @import "tailwindcss";
 
+/* Dark page background — prevents the white flash when a TV box (re)loads the
+   player (power outage recovery, hard reload). */
+html,
+body {
+  background: #0b1026;
+}
+
 @theme {
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "SF Pro Display",
     "Segoe UI", Roboto, sans-serif;
