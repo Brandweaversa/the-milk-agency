@@ -6,6 +6,15 @@ import { auth } from "@/auth"
 // (Next.js 16 renamed middleware to proxy.)
 export default auth((req) => {
   const path = req.nextUrl.pathname
+  const userAgent = req.headers.get("user-agent") || ""
+  const chromeMatch = userAgent.match(/(?:Chrome|CriOS)\/(\d+)/)
+  const oldChrome = chromeMatch ? Number(chromeMatch[1]) < 111 : false
+
+  // Route legacy TV browsers to the standalone compatibility player.
+  // Modern browsers continue using the full React display page.
+  if (path === "/display" && oldChrome) {
+    return NextResponse.redirect(new URL("/display-tv.html", req.url))
+  }
   if (path.startsWith("/admin") || path.startsWith("/api/admin")) {
     if (!req.auth) {
       if (path.startsWith("/api/admin")) {
@@ -18,5 +27,5 @@ export default auth((req) => {
 })
 
 export const config = {
-  matcher: ["/admin/:path*", "/api/admin/:path*"],
+  matcher: ["/display", "/admin/:path*", "/api/admin/:path*"],
 }
