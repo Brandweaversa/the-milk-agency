@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#0b1026">
+  <title>MallCast TV</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; background: #0b1026; color: #fff; font-family: Arial, sans-serif; overflow: hidden; }
+    #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 5vw; }
+    #state { max-width: 900px; }
+    #logo { width: 120px; height: 120px; object-fit: contain; margin-bottom: 24px; }
+    h1 { font-size: 38px; margin: 0 0 14px; }
+    p { font-size: 20px; line-height: 1.45; color: rgba(255,255,255,.76); margin: 0; }
+    #code { font: bold 64px monospace; letter-spacing: 12px; margin-top: 30px; padding: 22px 34px; border: 2px solid rgba(255,255,255,.35); border-radius: 18px; background: rgba(255,255,255,.08); }
+    #screen { display: none; position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+    #status { position: fixed; left: 12px; bottom: 10px; font-size: 13px; color: rgba(255,255,255,.5); }
+    video, #mediaImage { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+    @media (max-width: 700px) { h1 { font-size: 28px; } p { font-size: 16px; } #code { font-size: 42px; letter-spacing: 7px; } }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <div id="state">
+      <img id="logo" src="/mallcast-icon.svg" alt="MallCast">
+      <h1 id="heading">MallCast</h1>
+      <p id="message">Starting TV display…</p>
+      <div id="code" style="display:none">······</div>
+    </div>
+  </div>
+  <div id="status"></div>
+  <script>
+  (function () {
+    var stage = document.getElementById("stage");
+    var heading = document.getElementById("heading");
+    var message = document.getElementById("message");
+    var codeBox = document.getElementById("code");
+    var statusBox = document.getElementById("status");
+    var deviceId = null;
+    var playlist = null;
+    var itemIndex = 0;
+    var playbackTimer = null;
+    var busy = false;
+    var retryTimer = null;
+
+    function setState(title, text, code) {
+      stage.style.display = "flex";
+      heading.innerHTML = title;
+      message.innerHTML = text;
+      codeBox.style.display = code ? "block" : "none";
+      codeBox.innerHTML = code || "";
+      var oldMedia = document.getElementById("mediaImage");
+      if (oldMedia && oldMedia.parentNode) oldMedia.parentNode.removeChild(oldMedia);
+      var oldVideo = document.getElementById("mediaVideo");
+      if (oldVideo && oldVideo.parentNode) {
+        try { oldVideo.pause(); } catch (e) {}
+        oldVideo.parentNode.removeChild(oldVideo);
+      }
+    }
+
+    function request(method, url, body, callback) {
+      var xhr = new XMLHttpRequest();
+      var finished = false;
+      var timeout = window.setTimeout(function () {
+        if (finished) return;
+        finished = true;
+        try { xhr.abort(); } catch (e) {}
+        callback(new Error("Request timed out"), null, 0);
+      }, 15000);
+      xhr.onreadystatechange = function () {
+        if (xhr.readyState !== 4 || finished) return;
+        finished = true;
+        window.clearTimeout(timeout);
+        var data = null;
+        try { data = xhr.responseText ? JSON.parse(xhr.responseText) : null; } catch (e) {}
+        if (xhr.status >= 200 && xhr.status < 300) callback(null, data, xhr.status);
+        else callback(new Error("HTTP " + xhr.status), data, xhr.status);
+      };
+      xhr.onerror = function () {
+        if (finished) return;
+        finished = true;
+        window.clearTimeout(timeout);
+        callback(new Error("Network error"), null, xhr.status || 0);
+      };
+      xhr.open(method, url, true);
+      xhr.setRequestHeader("Accept", "application/json");
+      if (body) {
+        xhr.setRequestHeader("Content-Type", "application/json");
+        xhr.send(JSON.stringify(body));
+      } else {
+        xhr.send(null);
+      }
+    }
+
+    function makeDeviceId() {
+      return "tv-" + Math.random().toString(36).substring(2) + "-" + new Date().getTime().toString(36);
+    }
+
+    function showItem() {
+      if (!playlist || !playlist.items || !playlist.items.length) {
+        setState(playlist && playlist.mallName ? playlist.mallName : "MallCast", "No active banners in this screen's playlist yet.", null);
+        return;
+      }
+      if (itemIndex >= playlist.items.length) itemIndex = 0;
+      var item = playlist.items[itemIndex];
+      stage.style.display = "none";
+      var oldImage = document.getElementById("mediaImage");
+      var oldVideo = document.getElementById("mediaVideo");
+      if (oldImage && oldImage.parentNode) oldImage.parentNode.removeChild(oldImage);
+      if (oldVideo && oldVideo.parentNode) {
+        try { oldVideo.pause(); } catch (e) {}
+        oldVideo.parentNode.removeChild(oldVideo);
+      }
+      if (playbackTimer) window.clearTimeout(playbackTimer);
+
+      if (item.type === "video") {
+        var video = document.createElement("video");
+        video.id = "mediaVideo";
+        video.autoplay = true;
+        video.muted = !playlist.settings || playlist.settings.muted !== false;
+        video.setAttribute("playsinline", "playsinline");
+        video.src = item.url;
+        video.onended = nextItem;
+        video.onerror = nextItem;
+        document.body.appendChild(video);
+        var playResult = video.play();
+        if (playResult && playResult.catch) playResult.catch(function () { nextItem(); });
+        playbackTimer = window.setTimeout(nextItem, Math.max(10, Number(item.duration) || 30) * 1000);
+      } else {
+        var img = document.createElement("img");
+        img.id = "mediaImage";
+        img.src = item.url;
+        img.alt = item.name || "MallCast banner";
+        img.onload = function () {
+          playbackTimer = window.setTimeout(nextItem, Math.max(2, Number(item.duration) || 10) * 1000);
+        };
+        img.onerror = nextItem;
+        document.body.appendChild(img);
+      }
+    }
+
+    function nextItem() {
+      if (playbackTimer) window.clearTimeout(playbackTimer);
+      playbackTimer = null;
+      if (!playlist || !playlist.items || !playlist.items.length) return;
+      itemIndex = (itemIndex + 1) % playlist.items.length;
+      showItem();
+    }
+
+    function loadPlaylist() {
+      if (!deviceId) return;
+      request("GET", "/api/display/playlist?deviceId=" + encodeURIComponent(deviceId), null, function (err, data) {
+        if (!err && data) {
+          playlist = data;
+          itemIndex = 0;
+          showItem();
+          statusBox.innerHTML = "Connected";
+        } else if (data && data.error === "Device not paired") {
+          playlist = null;
+          setState("Pair this screen", "Assign this screen to a mall in the MallCast admin dashboard using this pairing code:", null);
+        } else if (!playlist) {
+          setState("Connecting to MallCast", "The TV could not load its playlist. Retrying automatically…", null);
+          statusBox.innerHTML = err ? err.message : "Waiting for playlist";
+        }
+      });
+    }
+
+    function heartbeat() {
+      if (busy) return;
+      busy = true;
+      request("POST", "/api/display/register", {
+        deviceId: deviceId,
+        model: "Legacy TV browser",
+        resolution: window.screen.width + "x" + window.screen.height
+      }, function (err, data) {
+        busy = false;
+        if (err || !data) {
+          if (!playlist) {
+            setState("Cannot reach MallCast", "Connection failed (" + (err ? err.message : "unknown error") + "). Retrying…", null);
+          }
+          statusBox.innerHTML = err ? err.message : "Connection failed";
+          scheduleHeartbeat(8000);
+          return;
+        }
+        statusBox.innerHTML = "Screen registered";
+        if (!data.paired || !data.mall) {
+          playlist = null;
+          setState("Pair this screen", "Assign this screen to a mall in the MallCast admin dashboard using this pairing code:", data.pairingCode || "······");
+        } else {
+          loadPlaylist();
+        }
+        scheduleHeartbeat(15000);
+      });
+    }
+
+    function scheduleHeartbeat(delay) {
+      if (retryTimer) window.clearTimeout(retryTimer);
+      retryTimer = window.setTimeout(heartbeat, delay);
+    }
+
+    try {
+      deviceId = window.localStorage.getItem("mc_device_id");
+      if (!deviceId || deviceId.length < 8) {
+        deviceId = makeDeviceId();
+        window.localStorage.setItem("mc_device_id", deviceId);
+      }
+    } catch (e) {
+      deviceId = makeDeviceId();
+    }
+
+    setState("MallCast TV", "Starting compatibility display…", null);
+    heartbeat();
+  }());
+  </script>
+</body>
+</html>
