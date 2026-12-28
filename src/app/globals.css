@@ -360,7 +360,7 @@ body {
 
 /* ============ ============ ============ */
 /*  DISPLAY PLAYER TRANSITIONS           */
-/*  (19 styles, incoming .t-in-* /       */
+/*  (25 styles, incoming .t-in-* /       */
 /*   outgoing .t-out-*)                  */
 /* ============ ============ ============ */
 
@@ -754,6 +754,21 @@ body {
     clip-path: inset(0 0 0 0);
   }
 }
+.t-in-wipeLeft {
+  animation: a-wipe-left var(--t-ms) both cubic-bezier(0.65, 0, 0.35, 1);
+  z-index: 2;
+}
+.t-out-wipeLeft {
+  animation: a-fade-out calc(var(--t-ms) * 0.4) both ease;
+}
+@keyframes a-wipe-left {
+  from {
+    clip-path: inset(0 0 0 100%);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
 .t-in-wipeUp {
   animation: a-wipe-up var(--t-ms) both cubic-bezier(0.65, 0, 0.35, 1);
   z-index: 2;
@@ -764,6 +779,21 @@ body {
 @keyframes a-wipe-up {
   from {
     clip-path: inset(100% 0 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+.t-in-wipeDown {
+  animation: a-wipe-down var(--t-ms) both cubic-bezier(0.65, 0, 0.35, 1);
+  z-index: 2;
+}
+.t-out-wipeDown {
+  animation: a-fade-out calc(var(--t-ms) * 0.4) both ease;
+}
+@keyframes a-wipe-down {
+  from {
+    clip-path: inset(0 0 100% 0);
   }
   to {
     clip-path: inset(0 0 0 0);
@@ -786,6 +816,84 @@ body {
   to {
     clip-path: inset(0 0 0 0);
     transform: translateY(0);
+  }
+}
+.t-in-revealRight {
+  animation: a-reveal-right var(--t-ms) both cubic-bezier(0.16, 1, 0.3, 1);
+  z-index: 2;
+}
+.t-out-revealRight {
+  animation: a-fade-out var(--t-ms) both ease;
+}
+@keyframes a-reveal-right {
+  from {
+    clip-path: inset(0 100% 0 0);
+    transform: translateX(-5%);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+    transform: translateX(0);
+  }
+}
+.t-in-revealDown {
+  animation: a-reveal-down var(--t-ms) both cubic-bezier(0.16, 1, 0.3, 1);
+  z-index: 2;
+}
+.t-out-revealDown {
+  animation: a-fade-out var(--t-ms) both ease;
+}
+@keyframes a-reveal-down {
+  from {
+    clip-path: inset(0 0 100% 0);
+    transform: translateY(-5%);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+    transform: translateY(0);
+  }
+}
+
+/* Center-opening curtain */
+.t-in-curtain {
+  animation: a-curtain-in var(--t-ms) both cubic-bezier(0.32, 0.72, 0, 1);
+  transform-origin: center;
+  z-index: 2;
+}
+.t-out-curtain {
+  animation: a-curtain-out var(--t-ms) both cubic-bezier(0.32, 0.72, 0, 1);
+  transform-origin: center;
+}
+@keyframes a-curtain-in {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes a-curtain-out {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+/* Diagonal wipe */
+.t-in-diagonalWipe {
+  animation: a-diagonal-wipe var(--t-ms) both cubic-bezier(0.65, 0, 0.35, 1);
+  z-index: 2;
+}
+.t-out-diagonalWipe {
+  animation: a-fade-out calc(var(--t-ms) * 0.4) both ease;
+}
+@keyframes a-diagonal-wipe {
+  from {
+    clip-path: polygon(0 0, 0 0, 0 100%, 0 100%);
+  }
+  to {
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
   }
 }
 
