@@ -62,6 +62,19 @@ Read **[SETUP-GUIDE.md](./SETUP-GUIDE.md)** — it walks through creating the da
 importing `db/schema.sql` via phpMyAdmin, allowing remote MySQL access, deploying to Vercel with the
 right environment variables, connecting Vercel Blob, and setting up the TV boxes with a kiosk browser.
 
+## Installable app with PWABuilder
+
+MallCast includes a web app manifest, Android-ready 192px and 512px icons, a maskable icon, and a
+service worker registered across the app. To package it with [PWABuilder](https://www.pwabuilder.com/):
+
+1. Deploy MallCast to a public HTTPS URL and configure its database and required environment variables.
+2. Enter that production URL in PWABuilder and build the platform package you need.
+3. Install and test the generated package on a device, including sign-in and the `/display` player.
+
+PWABuilder packages the deployed web app; it does not bundle the Next.js server, database, or media
+storage into the native package. MallCast's admin and live data features therefore need a working
+server connection. The service worker provides an offline fallback page and caches display media.
+
 ## Project layout
 
 ```
@@ -73,7 +86,8 @@ src/app/api/admin/…         protected admin APIs
 src/app/api/display/…       public device APIs (register/heartbeat, playlist)
 src/lib/animations.ts       the 19-animation catalog shared by admin + TV
 src/proxy.ts                auth protection for /admin and /api/admin
-public/sw.js                service worker caching banner media offline
+src/app/manifest.ts         install metadata and platform icons for PWABuilder
+public/sw.js                app-wide offline fallback and banner media caching
 scripts/                    gen-samples.mjs, seed.mjs
 ```
 

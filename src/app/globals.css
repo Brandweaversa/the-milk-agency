@@ -8,8 +8,8 @@ body {
 }
 
 @theme {
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "SF Pro Display",
-    "Segoe UI", Roboto, sans-serif;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "SF Pro Display", "Segoe UI", Roboto,
+    sans-serif;
   --color-ink: #f5f7ff;
   --color-ink-soft: rgba(235, 240, 255, 0.62);
   --color-accent: #56a8ff;
