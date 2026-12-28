@@ -368,7 +368,7 @@ body {
   --t-ms: 900ms;
   position: fixed;
   inset: 0;
-  background: #000;
+  background: #fff;
   overflow: hidden;
   perspective: 1600px;
 }
