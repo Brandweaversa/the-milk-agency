@@ -15,8 +15,30 @@
     p { font-size: 20px; line-height: 1.45; color: rgba(255,255,255,.76); margin: 0; }
     #code { font: bold 64px monospace; letter-spacing: 12px; margin-top: 30px; padding: 22px 34px; border: 2px solid rgba(255,255,255,.35); border-radius: 18px; background: rgba(255,255,255,.08); }
     #screen { display: none; position: fixed; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
-    #status { position: fixed; left: 12px; bottom: 10px; font-size: 13px; color: rgba(255,255,255,.5); }
-    video, #mediaImage { position: fixed; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+    #status { position: fixed; left: 12px; bottom: 10px; font-size: 13px; color: rgba(255,255,255,.5); z-index: 50; }
+    #player { display:none; position:fixed; top:0; left:0; width:100vw; height:100vh; overflow:hidden; background:#000; }
+    .mediaLayer { position:absolute; top:0; left:0; width:100%; height:100%; overflow:hidden; }
+    .mediaLayer img, .mediaLayer video { display:block; width:100%; height:100%; object-fit:cover; background:#000; }
+    .mediaLayer.incoming { z-index:2; animation-duration:var(--transition-ms,900ms); animation-fill-mode:both; animation-timing-function:cubic-bezier(.32,.72,0,1); }
+    .mediaLayer.outgoing { z-index:1; animation-duration:var(--transition-ms,900ms); animation-fill-mode:both; animation-timing-function:cubic-bezier(.32,.72,0,1); }
+    @keyframes fadeIn { from{opacity:0} to{opacity:1} }
+    @keyframes fadeOut { from{opacity:1} to{opacity:0} }
+    @keyframes slideLeftIn { from{transform:translateX(100%)} to{transform:translateX(0)} }
+    @keyframes slideLeftOut { from{transform:translateX(0)} to{transform:translateX(-28%)} }
+    @keyframes slideRightIn { from{transform:translateX(-100%)} to{transform:translateX(0)} }
+    @keyframes slideRightOut { from{transform:translateX(0)} to{transform:translateX(28%)} }
+    @keyframes slideUpIn { from{transform:translateY(100%)} to{transform:translateY(0)} }
+    @keyframes slideUpOut { from{transform:translateY(0)} to{transform:translateY(-28%)} }
+    @keyframes slideDownIn { from{transform:translateY(-100%)} to{transform:translateY(0)} }
+    @keyframes slideDownOut { from{transform:translateY(0)} to{transform:translateY(28%)} }
+    @keyframes zoomIn { from{transform:scale(.55);opacity:0} to{transform:scale(1);opacity:1} }
+    @keyframes zoomOut { from{transform:scale(1.5);opacity:0} to{transform:scale(1);opacity:1} }
+    @keyframes rotateIn { from{transform:rotate(7deg) scale(.82);opacity:0} to{transform:rotate(0) scale(1);opacity:1} }
+    @keyframes blurIn { from{filter:blur(20px);opacity:0} to{filter:blur(0);opacity:1} }
+    @keyframes wipeIn { from{clip-path:inset(0 100% 0 0)} to{clip-path:inset(0)} }
+    @keyframes curtainIn { from{transform:scaleX(0)} to{transform:scaleX(1)} }
+    @keyframes bounceIn { 0%{transform:scale(.5);opacity:0} 60%{transform:scale(1.07);opacity:1} 100%{transform:scale(1)} }
+    @keyframes rippleIn { from{transform:scale(.9);filter:blur(8px);opacity:0} to{transform:scale(1);filter:blur(0);opacity:1} }
     @media (max-width: 700px) { h1 { font-size: 28px; } p { font-size: 16px; } #code { font-size: 42px; letter-spacing: 7px; } }
   </style>
 </head>
@@ -37,8 +59,10 @@
     var message = document.getElementById("message");
     var codeBox = document.getElementById("code");
     var statusBox = document.getElementById("status");
+    var player = document.getElementById("player");
     var deviceId = null;
     var playlist = null;
+    var orientation = "auto";
     var itemIndex = 0;
     var playbackTimer = null;
     var busy = false;
@@ -97,46 +121,98 @@
       return "tv-" + Math.random().toString(36).substring(2) + "-" + new Date().getTime().toString(36);
     }
 
+    function applyOrientation() {
+      var w = window.innerWidth || screen.width;
+      var h = window.innerHeight || screen.height;
+      var rotate = (orientation === "portrait" && w > h) || (orientation === "landscape" && h > w);
+      if (rotate) {
+        player.style.width = h + "px";
+        player.style.height = w + "px";
+        player.style.transformOrigin = "top left";
+        player.style.transform = orientation === "portrait" ?
+          "translateX(" + w + "px) rotate(90deg)" :
+          "translateY(" + h + "px) rotate(-90deg)";
+      } else {
+        player.style.width = "100vw";
+        player.style.height = "100vh";
+        player.style.transform = "none";
+      }
+    }
+
+    function animationName(name, incoming) {
+      var map = {
+        fade: incoming ? "fadeIn" : "fadeOut",
+        fadeDark: incoming ? "fadeIn" : "fadeOut",
+        slideLeft: incoming ? "slideLeftIn" : "slideLeftOut",
+        slideRight: incoming ? "slideRightIn" : "slideRightOut",
+        slideUp: incoming ? "slideUpIn" : "slideUpOut",
+        slideDown: incoming ? "slideDownIn" : "slideDownOut",
+        zoomIn: "zoomIn", zoomOut: "zoomOut", rotate: "rotateIn",
+        blur: "blurIn", wipeRight: "wipeIn", wipeLeft: "wipeIn",
+        wipeUp: "wipeIn", wipeDown: "wipeIn", revealUp: "wipeIn",
+        revealRight: "wipeIn", revealDown: "wipeIn", diagonalWipe: "wipeIn",
+        curtain: "curtainIn", bounce: "bounceIn", ripple: "rippleIn",
+        kenBurns: incoming ? "fadeIn" : "fadeOut",
+        flipX: "rotateIn", flipY: "rotateIn", cube: "rotateIn"
+      };
+      return map[name] || (incoming ? "fadeIn" : "fadeOut");
+    }
+
     function showItem() {
       if (!playlist || !playlist.items || !playlist.items.length) {
+        player.style.display = "none";
         setState(playlist && playlist.mallName ? playlist.mallName : "MallCast", "No active banners in this screen's playlist yet.", null);
         return;
       }
       if (itemIndex >= playlist.items.length) itemIndex = 0;
       var item = playlist.items[itemIndex];
       stage.style.display = "none";
-      var oldImage = document.getElementById("mediaImage");
-      var oldVideo = document.getElementById("mediaVideo");
-      if (oldImage && oldImage.parentNode) oldImage.parentNode.removeChild(oldImage);
-      if (oldVideo && oldVideo.parentNode) {
-        try { oldVideo.pause(); } catch (e) {}
-        oldVideo.parentNode.removeChild(oldVideo);
-      }
+      player.style.display = "block";
+      applyOrientation();
       if (playbackTimer) window.clearTimeout(playbackTimer);
 
+      var speed = Math.max(0, Number(playlist.settings && playlist.settings.speed) || 900);
+      var transition = item.transition || (playlist.settings && playlist.settings.transition) || "fade";
+      if (transition === "random") {
+        var choices = ["fade","slideLeft","slideRight","slideUp","slideDown","zoomIn","zoomOut","rotate","blur","wipeRight","curtain","bounce","ripple"];
+        transition = choices[Math.floor(Math.random() * choices.length)];
+      }
+      player.style.setProperty("--transition-ms", speed + "ms");
+
+      var layer = document.createElement("div");
+      layer.className = "mediaLayer incoming";
+      layer.style.animationName = animationName(transition, true);
+      var media;
       if (item.type === "video") {
-        var video = document.createElement("video");
-        video.id = "mediaVideo";
-        video.autoplay = true;
-        video.muted = !playlist.settings || playlist.settings.muted !== false;
-        video.setAttribute("playsinline", "playsinline");
-        video.src = item.url;
-        video.onended = nextItem;
-        video.onerror = nextItem;
-        document.body.appendChild(video);
-        var playResult = video.play();
+        media = document.createElement("video");
+        media.autoplay = true;
+        media.muted = !playlist.settings || playlist.settings.muted !== false;
+        media.setAttribute("playsinline", "playsinline");
+        media.onended = nextItem;
+        media.onerror = nextItem;
+      } else {
+        media = document.createElement("img");
+        media.alt = item.name || "MallCast banner";
+        media.onerror = nextItem;
+      }
+      media.src = item.url;
+      layer.appendChild(media);
+      var previous = player.firstChild;
+      if (previous) {
+        previous.className = "mediaLayer outgoing";
+        previous.style.animationName = animationName(transition, false);
+        window.setTimeout(function () {
+          if (previous.parentNode === player) player.removeChild(previous);
+        }, speed + 200);
+      }
+      player.appendChild(layer);
+
+      if (item.type === "video") {
+        var playResult = media.play();
         if (playResult && playResult.catch) playResult.catch(function () { nextItem(); });
         playbackTimer = window.setTimeout(nextItem, Math.max(10, Number(item.duration) || 30) * 1000);
       } else {
-        var img = document.createElement("img");
-        img.id = "mediaImage";
-        img.src = item.url;
-        img.alt = item.name || "MallCast banner";
-        img.onload = function () {
-          playbackTimer = window.setTimeout(nextItem, Math.max(2, Number(item.duration) || 10) * 1000);
-        };
-        img.onerror = nextItem;
-        document.body.appendChild(img);
+        playbackTimer = window.setTimeout(nextItem, Math.max(2, Number(item.duration) || 10) * 1000);
       }
     }
 
@@ -153,6 +229,7 @@
       request("GET", "/api/display/playlist?deviceId=" + encodeURIComponent(deviceId), null, function (err, data) {
         if (!err && data) {
           playlist = data;
+          orientation = data.orientation || orientation;
           itemIndex = 0;
           showItem();
           statusBox.innerHTML = "Connected";
@@ -184,6 +261,7 @@
           return;
         }
         statusBox.innerHTML = "Screen registered";
+        if (data.orientation) orientation = data.orientation;
         if (!data.paired || !data.mall) {
           playlist = null;
           setState("Pair this screen", "Assign this screen to a mall in the MallCast admin dashboard using this pairing code:", data.pairingCode || "······");
@@ -209,6 +287,8 @@
       deviceId = makeDeviceId();
     }
 
+    window.addEventListener("resize", applyOrientation);
+    window.addEventListener("orientationchange", applyOrientation);
     setState("MallCast TV", "Starting compatibility display…", null);
     heartbeat();
   }());
