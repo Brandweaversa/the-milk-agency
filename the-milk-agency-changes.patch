@@ -1,0 +1,985 @@
+diff --git a/README.md b/README.md
+index d1b6eac..e5071b4 100644
+--- a/README.md
++++ b/README.md
+@@ -23,12 +23,18 @@ NextAuth v5 (credentials, JWT sessions) · Vercel Blob for media · deployable o
+ - **Playlists** — drag & drop builder: drag banners from the library into the ordered playlist,
+   reorder by dragging, per-banner duration + animation overrides, live on save.
+ - **Screens** — auto-registration with 6-digit pairing codes, online/offline status, current banner,
+-  assign to mall, remote Refresh / Restart commands, rename, remove.
++  assign to mall, **orientation (auto / portrait / landscape)**, remote Refresh / Restart commands,
++  rename, remove.
++- **Instant background updates** — the playlist version is a content hash, so ANY change (banner
++  edited / hidden / deleted, mall settings, playlist order) reaches every TV within ~10 s: the player
++  keeps running, pre-loads the new media in the background and hot-swaps it at the next transition —
++  no restart, no blank screen, playback never jumps back to banner 1.
+ - **Animations** — 19 transition styles (fade, slides, zooms, Ken Burns, flips, cube, blur, wipes,
+   reveal, bounce, ripple) plus **Random (shuffle all)**. Global defaults, per-mall settings and
+   per-banner overrides; speed slider 150–5000 ms.
+-- **Resilience** — playlist + media cached in the browser, playback continues when the internet
+-  drops, automatic reconnect, wake-lock keeps the screen on, fullscreen helper.
++- **Resilience** — instant start from the cached playlist (no boot wait), playlist + media cached in
++  the browser, playback continues when the internet drops, automatic reconnect, wake-lock keeps the
++  screen on, fullscreen helper, new banners are pre-loaded before they are shown.
+ - **Auth** — NextAuth credentials login (single admin from env vars), all admin routes protected.
+ 
+ ## Quick start (local)
+diff --git a/SETUP-GUIDE.md b/SETUP-GUIDE.md
+index c623432..d32371f 100644
+--- a/SETUP-GUIDE.md
++++ b/SETUP-GUIDE.md
+@@ -204,10 +204,33 @@ itself by a permanent ID stored in the browser.
+ - Playlists and banners are **cached in the browser** on every fetch. If the mall's internet
+   drops, the TV keeps playing the cached playlist and reconnects automatically (a small
+   "Reconnecting" pill appears while it's offline).
+-- The screen reports a **heartbeat every 15 seconds** — the Screens page shows online/offline,
+-  what's currently playing, model and resolution.
++- Content changes reach the TVs **automatically within ~10 seconds** — no Refresh needed. The player
++  keeps running, pre-loads the new banners in the background and swaps them in at the next transition.
++  On boot it starts instantly from its cached playlist, then updates in the background.
++- The screen reports a **heartbeat every 10 seconds** — the Screens page shows online/offline,
++  what's currently playing, model, resolution and orientation.
+ - Fully Kiosk's auto-reload + the remote Restart command cover long-run browser issues.
+ 
++## Upgrading an existing deployment
++
++If you deployed an earlier version and your database already has data, apply this one-time change:
++
++1. **phpMyAdmin → your database → SQL tab** → paste and run
++   [`db/migration-2025-12-orientation.sql`](./db/migration-2025-12-orientation.sql)
++   (a single `ALTER TABLE` that adds the `Device.orientation` column, default `auto`).
++2. Deploy the new code (push to GitHub → Vercel redeploys).
++3. On each TV box, reload `/display` once (remote Restart works). From then on every change
++   hot-applies in the background.
++
++**Screen orientation:** your screens are 1080 × 1920 (vertical). Open **Screens**, pick the screen,
++and set **Orientation**:
++
++- **Auto (default)** — the player trusts the TV box browser's viewport.
++- **Portrait (vertical)** — content is composed for a vertical screen; if the box's browser still
++  outputs a landscape picture (very common on Android TV boxes even with a vertical panel), the
++  player rotates the stage 90° so banners fill the tall screen exactly.
++- **Landscape (horizontal)** — same, the other direction, for horizontal screens.
++
+ ## Troubleshooting
+ 
+ | Symptom | Likely cause / fix |
+diff --git a/db/migration-2025-12-orientation.sql b/db/migration-2025-12-orientation.sql
+new file mode 100644
+index 0000000..5a601d5
+--- /dev/null
++++ b/db/migration-2025-12-orientation.sql
+@@ -0,0 +1,8 @@
++-- MallCast upgrade 2025-12 — screen orientation + instant background updates
++--
++-- Run this ONCE in phpMyAdmin on your existing database (SQL tab).
++-- Fresh installs don't need it — the full db/schema.sql already includes it.
++-- Nothing else is required: the playlist version is now computed from content,
++-- so banner edits / mall setting changes reach the TVs automatically.
++
++ALTER TABLE `Device` ADD COLUMN `orientation` VARCHAR(191) NOT NULL DEFAULT 'auto';
+diff --git a/db/schema.sql b/db/schema.sql
+index 8cd8bf7..1fa3b5c 100644
+--- a/db/schema.sql
++++ b/db/schema.sql
+@@ -64,6 +64,7 @@ CREATE TABLE `Device` (
+     `model` TEXT NULL,
+     `resolution` TEXT NULL,
+     `userAgent` TEXT NULL,
++    `orientation` VARCHAR(191) NOT NULL DEFAULT 'auto',
+     `mallId` INTEGER NULL,
+     `lastSeenAt` DATETIME(3) NULL,
+     `currentBanner` TEXT NULL,
+diff --git a/package-lock.json b/package-lock.json
+index a8fde9d..13b0e72 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -7,6 +7,7 @@
+     "": {
+       "name": "mall-signage",
+       "version": "0.1.0",
++      "hasInstallScript": true,
+       "dependencies": {
+         "@dnd-kit/core": "^6.3.1",
+         "@dnd-kit/sortable": "^10.0.0",
+diff --git a/prisma/schema.prisma b/prisma/schema.prisma
+index 626c2e5..0249b9d 100644
+--- a/prisma/schema.prisma
++++ b/prisma/schema.prisma
+@@ -76,6 +76,7 @@ model Device {
+   model         String?   @db.Text
+   resolution    String?   @db.Text
+   userAgent     String?   @db.Text
++  orientation   String    @default("auto") // auto | portrait | landscape
+   mallId        Int?
+   lastSeenAt    DateTime?
+   currentBanner String?   @db.Text
+diff --git a/src/app/admin/devices/page.tsx b/src/app/admin/devices/page.tsx
+index 7d7457e..2f37b38 100644
+--- a/src/app/admin/devices/page.tsx
++++ b/src/app/admin/devices/page.tsx
+@@ -31,6 +31,7 @@ type Device = {
+   name: string
+   model: string | null
+   resolution: string | null
++  orientation: string
+   mallId: number | null
+   mall: { id: number; name: string } | null
+   lastSeenAt: string | null
+@@ -87,7 +88,7 @@ function DevicesContent() {
+         "ok",
+         mallId === ""
+           ? "Screen unassigned — it will show the pairing screen"
+-          : "Screen assigned — it starts playing within 15 seconds"
++          : "Screen assigned — it starts playing within ~10 seconds"
+       )
+       await load()
+     } catch (e) {
+@@ -95,6 +96,19 @@ function DevicesContent() {
+     }
+   }
+ 
++  async function setOrientation(device: Device, orientation: string) {
++    try {
++      await jfetch(`/api/admin/devices/${device.id}`, {
++        method: "PATCH",
++        body: JSON.stringify({ orientation }),
++      })
++      toast("ok", "Orientation saved — the screen applies it within ~10 seconds")
++      await load()
++    } catch (e) {
++      toast("err", (e as Error).message)
++    }
++  }
++
+   async function sendCommand(device: Device, command: "refresh" | "restart") {
+     try {
+       await jfetch(`/api/admin/devices/${device.id}/command`, {
+@@ -256,6 +270,16 @@ function DevicesContent() {
+           </div>
+ 
+           <div className="ml-auto flex flex-wrap items-center gap-2">
++            <select
++              className="g-select !w-36 !py-1.5 !text-xs"
++              value={d.orientation && ["auto", "portrait", "landscape"].includes(d.orientation) ? d.orientation : "auto"}
++              onChange={(e) => setOrientation(d, e.target.value)}
++              title="Screen orientation — force portrait/landscape if the TV box browser reports the wrong way"
++            >
++              <option value="auto">Orientation: Auto</option>
++              <option value="portrait">Portrait (vertical)</option>
++              <option value="landscape">Landscape (horizontal)</option>
++            </select>
+             <select
+               className="g-select !w-44 !py-1.5 !text-xs"
+               value={d.mallId ?? ""}
+@@ -310,6 +334,9 @@ function DevicesContent() {
+             Mall:{" "}
+             <b className="text-ink">{d.mall?.name ?? "not assigned"}</b>
+           </span>
++          <span>
++            Orientation: <b className="text-ink">{d.orientation || "auto"}</b>
++          </span>
+           <span>
+             Playing: <b className="text-ink">{d.currentBanner ?? "—"}</b>
+           </span>
+diff --git a/src/app/api/admin/devices/[id]/route.ts b/src/app/api/admin/devices/[id]/route.ts
+index c299ba0..03e0aa9 100644
+--- a/src/app/api/admin/devices/[id]/route.ts
++++ b/src/app/api/admin/devices/[id]/route.ts
+@@ -14,6 +14,12 @@ export async function PATCH(request: Request, { params }: Ctx) {
+   const data: Record<string, unknown> = {}
+   if (typeof body?.name === "string" && body.name.trim()) data.name = body.name.trim().slice(0, 120)
+   if (typeof body?.isActive === "boolean") data.isActive = body.isActive
++  if (
++    typeof body?.orientation === "string" &&
++    ["auto", "portrait", "landscape"].includes(body.orientation)
++  ) {
++    data.orientation = body.orientation
++  }
+   if (body?.mallId === null || body?.mallId === "unassign") {
+     data.mallId = null
+   } else if (body?.mallId !== undefined) {
+diff --git a/src/app/api/display/playlist/route.ts b/src/app/api/display/playlist/route.ts
+index 267a041..7e8c101 100644
+--- a/src/app/api/display/playlist/route.ts
++++ b/src/app/api/display/playlist/route.ts
+@@ -1,10 +1,14 @@
+ import { NextResponse } from "next/server"
+ import { prisma } from "@/lib/prisma"
+ import { getSettings } from "@/lib/settings"
++import { computePlaylistVersion } from "@/lib/version"
+ 
+ /**
+  * Public playlist endpoint for a paired device.
+  * Returns the full playlist (with per-item overrides resolved) + playback settings.
++ * `version` is a content hash — it changes as soon as ANYTHING that affects
++ * playback changes (playlist items, banner edits, mall playback settings),
++ * which is how screens hot-update in the background without restarts.
+  */
+ export async function GET(request: Request) {
+   const url = new URL(request.url)
+@@ -34,27 +38,32 @@ export async function GET(request: Request) {
+ 
+   const site = await getSettings()
+ 
+-  return NextResponse.json({
+-    version: mall.playlist!.updatedAt.toISOString(),
+-    mallName: mall.name,
+-    siteName: site.siteName,
+-    settings: {
+-      duration: mall.defaultDuration,
+-      transition: mall.transition,
+-      speed: mall.transitionSpeed,
+-      muted: mall.muted,
+-      showClock: mall.showClock,
+-      timezone: mall.timezone,
++  return NextResponse.json(
++    {
++      version: computePlaylistVersion(mall, items),
++      mallName: mall.name,
++      siteName: site.siteName,
++      deviceName: device.name,
++      orientation: device.orientation,
++      settings: {
++        duration: mall.defaultDuration,
++        transition: mall.transition,
++        speed: mall.transitionSpeed,
++        muted: mall.muted,
++        showClock: mall.showClock,
++        timezone: mall.timezone,
++      },
++      items: items.map((item, index) => ({
++        key: `${item.bannerId}-${item.id}-${index}`,
++        bannerId: item.banner.id,
++        name: item.banner.name,
++        type: item.banner.type === "video" ? "video" : "image",
++        url: item.banner.url,
++        thumbUrl: item.banner.thumbUrl,
++        duration: item.durationOverride ?? mall.defaultDuration,
++        transition: item.transitionOverride ?? mall.transition,
++      })),
+     },
+-    items: items.map((item, index) => ({
+-      key: `${item.bannerId}-${item.id}-${index}`,
+-      bannerId: item.banner.id,
+-      name: item.banner.name,
+-      type: item.banner.type === "video" ? "video" : "image",
+-      url: item.banner.url,
+-      thumbUrl: item.banner.thumbUrl,
+-      duration: item.durationOverride ?? mall.defaultDuration,
+-      transition: item.transitionOverride ?? mall.transition,
+-    })),
+-  })
++    { headers: { "Cache-Control": "no-store" } }
++  )
+ }
+diff --git a/src/app/api/display/register/route.ts b/src/app/api/display/register/route.ts
+index 049dfb0..1151d05 100644
+--- a/src/app/api/display/register/route.ts
++++ b/src/app/api/display/register/route.ts
+@@ -1,5 +1,6 @@
+ import { NextResponse } from "next/server"
+ import { prisma } from "@/lib/prisma"
++import { computePlaylistVersion } from "@/lib/version"
+ 
+ const CODE_ALPHABET = "3456789ABCDEFGHJKMNPQRSTUVWX" // no easily-confused characters
+ 
+@@ -71,9 +72,19 @@ export async function POST(request: Request) {
+   if (device.mallId) {
+     const found = await prisma.mall.findUnique({
+       where: { id: device.mallId },
+-      include: { playlist: { select: { updatedAt: true } } },
++      include: { playlist: true },
+     })
+     if (found && found.isActive) {
++      // Content-hash version: identical to what /api/display/playlist returns.
++      // Any banner edit, mall setting change or playlist change produces a new
++      // version here, and the TV picks it up on this heartbeat (≤10 s).
++      const items = found.playlist
++        ? await prisma.playlistItem.findMany({
++            where: { playlistId: found.playlist.id, banner: { isActive: true } },
++            orderBy: { position: "asc" },
++            include: { banner: true },
++          })
++        : []
+       mall = {
+         id: found.id,
+         name: found.name,
+@@ -85,7 +96,7 @@ export async function POST(request: Request) {
+           showClock: found.showClock,
+           timezone: found.timezone,
+         },
+-        version: found.playlist ? found.playlist.updatedAt.toISOString() : null,
++        version: found.playlist ? computePlaylistVersion(found, items) : null,
+       }
+     }
+   }
+@@ -95,6 +106,7 @@ export async function POST(request: Request) {
+     created,
+     pairingCode: device.pairingCode,
+     deviceName: device.name,
++    orientation: device.orientation,
+     command: device.command,
+     mall,
+   })
+diff --git a/src/app/display/page.tsx b/src/app/display/page.tsx
+index 8842d1a..f7e0a3a 100644
+--- a/src/app/display/page.tsx
++++ b/src/app/display/page.tsx
+@@ -32,10 +32,13 @@ type DisplaySettings = {
+   showClock: boolean
+   timezone: string
+ }
++type Orientation = "auto" | "portrait" | "landscape"
+ type PlaylistData = {
+   version: string
+   mallName: string
+   siteName: string
++  deviceName: string
++  orientation: Orientation
+   settings: DisplaySettings
+   items: DisplayItem[]
+ }
+@@ -44,6 +47,7 @@ type RegisterResponse = {
+   created: boolean
+   pairingCode: string
+   deviceName: string
++  orientation: Orientation
+   command: string
+   mall: MallInfo | null
+ }
+@@ -57,8 +61,10 @@ type Layer = {
+   kb: boolean
+ }
+ 
+-const HEARTBEAT_MS = 15_000
++const HEARTBEAT_MS = 10_000 // playing — content updates land within ~10 s
+ const PAIRING_POLL_MS = 5_000
++const PRELOAD_CONCURRENCY = 3
++const PRELOAD_VIDEOS_AHEAD = 2 // only warm the next few videos (TV boxes have little RAM)
+ 
+ function uuid(): string {
+   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+@@ -85,6 +91,8 @@ export default function DisplayPage() {
+   const [fsHint, setFsHint] = useState(false)
+   const [fsActive, setFsActive] = useState(false)
+   const [layers, setLayers] = useState<Layer[]>([])
++  const [deviceOrientation, setDeviceOrientation] = useState<Orientation>("auto")
++  const [vp, setVp] = useState({ w: 0, h: 0 })
+ 
+   const idxRef = useRef(0)
+   const uidRef = useRef(1)
+@@ -99,22 +107,17 @@ export default function DisplayPage() {
+   const deviceIdRef = useRef<string | null>(null)
+   const loadingPlaylistRef = useRef(false)
+ 
++  /* media preload state */
++  const preloadStateRef = useRef<Map<string, "pending" | "done">>(new Map())
++  const preloadQueueRef = useRef<Array<{ url: string; type: string }>>([])
++  const preloadInflightRef = useRef(0)
++  const hiddenBoxRef = useRef<HTMLDivElement | null>(null)
++
+   const setPhaseBoth = useCallback((p: Phase) => {
+     phaseRef.current = p
+     setPhase(p)
+   }, [])
+ 
+-  /* ---------- device identity ---------- */
+-  useEffect(() => {
+-    let id = window.localStorage.getItem("mc_device_id")
+-    if (!id || id.length < 8) {
+-      id = uuid()
+-      window.localStorage.setItem("mc_device_id", id)
+-    }
+-    deviceIdRef.current = id
+-    setDeviceId(id)
+-  }, [])
+-
+   /* ---------- playback engine ---------- */
+ 
+   const clearTimers = useCallback(() => {
+@@ -124,7 +127,9 @@ export default function DisplayPage() {
+     leaveTimerRef.current = null
+   }, [])
+ 
+-  function showItem(index: number, anim: string, data: PlaylistData) {
++  function showItem(index: number, anim: string) {
++    const data = configRef.current
++    if (!data || !data.items.length) return
+     clearTimers()
+     const item = data.items[index]
+     if (!item) return
+@@ -140,15 +145,16 @@ export default function DisplayPage() {
+       setLayers((prev) => prev.filter((l) => l.dir === "in"))
+     }, Math.max(data.settings.speed + 150, 1500))
+ 
+-    /* schedule the next banner */
++    /* schedule the next banner — advance() always reads the LATEST config,
++       so background playlist updates apply at the next natural transition */
+     if (item.type === "video") {
+       // videos normally advance on "ended"; this is a generous safety net
+       timerRef.current = setTimeout(
+-        () => advance(data),
++        () => advance(),
+         Math.max(item.duration, 30) * 1000 * 3
+       )
+     } else {
+-      timerRef.current = setTimeout(() => advance(data), Math.max(2, item.duration) * 1000)
++      timerRef.current = setTimeout(() => advance(), Math.max(2, item.duration) * 1000)
+     }
+ 
+     /* pre-warm the next image (browser HTTP cache) */
+@@ -159,23 +165,155 @@ export default function DisplayPage() {
+     }
+   }
+ 
+-  const advance = useCallback((data: PlaylistData) => {
+-    if (!data.items.length) return
++  const advance = useCallback(() => {
++    const data = configRef.current
++    if (!data || !data.items.length) return
+     const idx = (idxRef.current + 1) % data.items.length
+     idxRef.current = idx
+-    showItem(idx, resolveTransition(data.items[idx].transition), data)
++    showItem(idx, resolveTransition(data.items[idx].transition))
+     // eslint-disable-next-line react-hooks/exhaustive-deps
+   }, [])
+ 
+-  /* (re)start the show whenever config or phase changes */
+-  useEffect(() => {
+-    if (phase === "playing" && config && config.items.length) {
+-      idxRef.current = 0
+-      showItem(0, "fade", config)
++  function startShow(anim = "fade") {
++    const data = configRef.current
++    if (!data || !data.items.length) return
++    if (idxRef.current >= data.items.length) idxRef.current = 0
++    showItem(idxRef.current, anim)
++  }
++
++  /* ---------- media preloader (background, ordered by what plays next) ---------- */
++
++  const finishPreload = useCallback((url: string) => {
++    const state = preloadStateRef.current.get(url)
++    if (state === "done") return
++    preloadStateRef.current.set(url, "done")
++    preloadInflightRef.current = Math.max(0, preloadInflightRef.current - 1)
++    pumpPreload()
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [])
++
++  function pumpPreload() {
++    while (preloadInflightRef.current < PRELOAD_CONCURRENCY && preloadQueueRef.current.length) {
++      const entry = preloadQueueRef.current.shift()
++      if (!entry || preloadStateRef.current.has(entry.url)) continue
++      preloadStateRef.current.set(entry.url, "pending")
++      preloadInflightRef.current++
++      if (entry.type === "video") preloadVideo(entry.url)
++      else preloadImage(entry.url)
+     }
+-    return clearTimers
++  }
++
++  function preloadImage(url: string) {
++    const img = new Image()
++    img.onload = () => finishPreload(url)
++    img.onerror = () => finishPreload(url)
++    img.src = url
++  }
++
++  function preloadVideo(url: string) {
++    try {
++      let box = hiddenBoxRef.current
++      if (!box) {
++        box = document.createElement("div")
++        box.setAttribute(
++          "style",
++          "position:fixed;left:0;top:0;width:2px;height:2px;overflow:hidden;opacity:0;pointer-events:none"
++        )
++        document.body.appendChild(box)
++        hiddenBoxRef.current = box
++      }
++      const v = document.createElement("video")
++      v.muted = true
++      v.preload = "auto"
++      v.setAttribute("playsinline", "")
++      let finished = false
++      const done = () => {
++        if (finished) return
++        finished = true
++        try {
++          v.removeAttribute("src")
++          v.load()
++          v.remove()
++        } catch {
++          /* ignore */
++        }
++        finishPreload(url)
++      }
++      v.oncanplaythrough = done
++      v.onerror = done
++      window.setTimeout(done, 30_000) // never stall the queue on a slow link
++      v.src = url
++      v.load()
++      box.appendChild(v)
++    } catch {
++      finishPreload(url)
++    }
++  }
++
++  const schedulePreload = useCallback(
++    (data: PlaylistData) => {
++      const n = data.items.length
++      if (!n) return
++      const start = idxRef.current % n
++      const q: Array<{ url: string; type: string }> = []
++      let videos = 0
++      for (let k = 0; k < n; k++) {
++        const it = data.items[(start + k) % n]
++        if (preloadStateRef.current.has(it.url)) continue
++        if (it.type === "video") {
++          if (videos >= PRELOAD_VIDEOS_AHEAD) continue
++          videos++
++        }
++        q.push({ url: it.url, type: it.type })
++      }
++      preloadQueueRef.current = q
++      pumpPreload()
++    },
+     // eslint-disable-next-line react-hooks/exhaustive-deps
+-  }, [config, phase])
++    [finishPreload]
++  )
++
++  /* ---------- config apply — HOT SWAP, never restarts the show ---------- */
++
++  const applyConfig = useCallback(
++    (data: PlaylistData, force = false) => {
++      const prev = configRef.current
++      const changed = force || !prev || prev.version !== data.version
++      if (!changed) return
++      configRef.current = data
++      setConfig(data)
++      setMallName(data.mallName)
++      if (typeof data.orientation === "string") setDeviceOrientation(data.orientation)
++
++      schedulePreload(data)
++
++      if (!data.items.length) {
++        clearTimers()
++        setLayers([])
++        setPhaseBoth("empty")
++        return
++      }
++
++      /* keep the audience position: if the banner currently on screen still
++         exists, stay on it; otherwise move to the same slot in the new list.
++         The live layer + timers keep running — changes apply at the next
++         natural transition, so the screen never blanks or restarts. */
++      const cur = prev && prev.items[idxRef.current]
++      if (cur) {
++        const ni = data.items.findIndex((it) => it.bannerId === cur.bannerId)
++        idxRef.current = ni >= 0 ? ni : idxRef.current % data.items.length
++      } else {
++        idxRef.current = 0
++      }
++
++      if (phaseRef.current !== "playing") {
++        setPhaseBoth("playing")
++        startShow("fade")
++      }
++    },
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++    [clearTimers, schedulePreload, setPhaseBoth]
++  )
+ 
+   /* ---------- playlist loading ---------- */
+ 
+@@ -188,47 +326,38 @@ export default function DisplayPage() {
+         const res = await fetch(`/api/display/playlist?deviceId=${encodeURIComponent(id)}`, {
+           cache: "no-store",
+         })
++        if (res.status === 404) {
++          // unpaired / mall inactive — show the pairing screen
++          configRef.current = null
++          setConfig(null)
++          setLayers([])
++          setPhaseBoth("pairing")
++          return
++        }
+         if (!res.ok) throw new Error(String(res.status))
+         const data = (await res.json()) as PlaylistData
+         window.localStorage.setItem(`mc_playlist_${id}`, JSON.stringify(data))
+         applyConfig(data, force)
+         setConnectionLost(false)
+       } catch {
+-        // offline — keep playing from the cached playlist
+-        const cached = window.localStorage.getItem(`mc_playlist_${id}`)
+-        if (cached) {
+-          try {
+-            applyConfig(JSON.parse(cached) as PlaylistData, false)
+-          } catch {
++        // offline — keep playing from the cached playlist, never stop the show
++        if (!configRef.current) {
++          const cached = window.localStorage.getItem(`mc_playlist_${id}`)
++          if (cached) {
++            try {
++              applyConfig(JSON.parse(cached) as PlaylistData)
++            } catch {
++              setPhaseBoth("offline")
++            }
++          } else {
+             setPhaseBoth("offline")
+           }
+-        } else {
+-          setPhaseBoth("offline")
+         }
+       } finally {
+         loadingPlaylistRef.current = false
+       }
+     },
+-    // eslint-disable-next-line react-hooks/exhaustive-deps
+-    []
+-  )
+-
+-  const applyConfig = useCallback(
+-    (data: PlaylistData, force: boolean) => {
+-      const prev = configRef.current
+-      const changed = force || !prev || prev.version !== data.version
+-      if (!changed) return
+-      configRef.current = data
+-      setConfig(data)
+-      setMallName(data.mallName)
+-      if (data.items.length === 0) {
+-        setPhaseBoth("empty")
+-        setLayers([])
+-      } else {
+-        setPhaseBoth("playing")
+-      }
+-    },
+-    [setPhaseBoth]
++    [applyConfig, setPhaseBoth]
+   )
+ 
+   /* ---------- heartbeat / pairing / commands ---------- */
+@@ -254,6 +383,7 @@ export default function DisplayPage() {
+         const data = (await res.json()) as RegisterResponse
+         setConnectionLost(false)
+         setPairingCode(data.pairingCode)
++        if (typeof data.orientation === "string") setDeviceOrientation(data.orientation)
+ 
+         /* remote commands */
+         if (data.command === "refresh" && !ack) {
+@@ -281,6 +411,7 @@ export default function DisplayPage() {
+           setPhaseBoth("pairing")
+           return
+         }
++        /* content version changed server-side → pull it in the background */
+         if (!configRef.current || data.mall.version !== configRef.current.version) {
+           await loadPlaylist(false)
+         }
+@@ -290,7 +421,7 @@ export default function DisplayPage() {
+           const cached = window.localStorage.getItem(`mc_playlist_${id}`)
+           if (cached) {
+             try {
+-              applyConfig(JSON.parse(cached) as PlaylistData, false)
++              applyConfig(JSON.parse(cached) as PlaylistData)
+             } catch {
+               setPhaseBoth("offline")
+             }
+@@ -303,7 +434,36 @@ export default function DisplayPage() {
+     [applyConfig, loadPlaylist, setPhaseBoth]
+   )
+ 
+-  /* heartbeat loop — 5s while pairing, 15s while playing */
++  /* ---------- boot: cached playlist first, then refresh in the background ---------- */
++
++  useEffect(() => {
++    let id = window.localStorage.getItem("mc_device_id")
++    if (!id || id.length < 8) {
++      id = uuid()
++      window.localStorage.setItem("mc_device_id", id)
++    }
++    deviceIdRef.current = id
++    setDeviceId(id)
++
++    /* 1. INSTANT START — play the cached playlist right away, zero network.
++       (media is still in the service-worker / HTTP cache, so banner 1 shows
++       immediately; no more "Starting MallCast…" wait on every boot) */
++    const cached = window.localStorage.getItem(`mc_playlist_${id}`)
++    if (cached) {
++      try {
++        applyConfig(JSON.parse(cached) as PlaylistData)
++      } catch {
++        /* corrupted cache — fall through to the network path */
++      }
++    }
++
++    /* 2. background refresh — the playlist loads immediately, in parallel with
++       the heartbeat loop (which starts its first register() on mount) */
++    void loadPlaylist(false)
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [])
++
++  /* heartbeat loop — 5s while pairing, 10s while playing */
+   useEffect(() => {
+     if (!deviceId) return
+     let stop = false
+@@ -324,6 +484,18 @@ export default function DisplayPage() {
+     // eslint-disable-next-line react-hooks/exhaustive-deps
+   }, [deviceId])
+ 
++  /* ---------- viewport tracking (for the orientation engine) ---------- */
++  useEffect(() => {
++    const onResize = () => setVp({ w: window.innerWidth, h: window.innerHeight })
++    onResize()
++    window.addEventListener("resize", onResize)
++    window.addEventListener("orientationchange", onResize)
++    return () => {
++      window.removeEventListener("resize", onResize)
++      window.removeEventListener("orientationchange", onResize)
++    }
++  }, [])
++
+   /* ---------- clock ---------- */
+   useEffect(() => {
+     const t = setInterval(() => setNow(new Date()), 1000)
+@@ -361,7 +533,11 @@ export default function DisplayPage() {
+     }
+     lock()
+     const onVis = () => {
+-      if (document.visibilityState === "visible") lock()
++      if (document.visibilityState === "visible") {
++        lock()
++        /* catch up immediately after the TV browser throttled us */
++        void register(pendingAckRef.current)
++      }
+     }
+     document.addEventListener("visibilitychange", onVis)
+ 
+@@ -386,6 +562,17 @@ export default function DisplayPage() {
+         /* ignore */
+       }
+     }
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [])
++
++  useEffect(() => {
++    return () => {
++      try {
++        hiddenBoxRef.current?.remove()
++      } catch {
++        /* ignore */
++      }
++    }
+   }, [])
+ 
+   function goFullscreen() {
+@@ -410,9 +597,38 @@ export default function DisplayPage() {
+   const muted = config?.settings.muted ?? true
+   const showClock = config?.settings.showClock ?? false
+ 
++  /* ---------- orientation engine ----------
++     The admin chooses the orientation per screen (Screens page).
++     • auto      — trust the browser viewport as-is (default)
++     • portrait  — content is composed 1080×1920; if the TV box browser still
++                   reports a landscape viewport (very common on Android boxes),
++                   the whole stage is rotated 90° so banners fill the vertical screen
++     • landscape — same, other direction                                     */
++  const orientationPref: Orientation = config?.orientation ?? deviceOrientation ?? "auto"
++  const vpMeasured = vp.w > 0 && vp.h > 0
++  const vpLandscape = vp.w > vp.h
++  const rotatePortrait = orientationPref === "portrait" && vpMeasured && vpLandscape
++  const rotateLandscape = orientationPref === "landscape" && vpMeasured && !vpLandscape
++  const rotated = rotatePortrait || rotateLandscape
++
++  const stageStyle: React.CSSProperties = {
++    "--t-ms": `${speed}ms`,
++    ...(rotated
++      ? {
++          width: vp.h,
++          height: vp.w,
++          transformOrigin: "top left",
++          transform:
++            orientationPref === "portrait"
++              ? `translateX(${vp.w}px) rotate(90deg)`
++              : `translateY(${vp.h}px) rotate(-90deg)`,
++        }
++      : {}),
++  } as React.CSSProperties
++
+   if (phase === "boot") {
+     return (
+-      <main className="player flex items-center justify-center" style={{ "--t-ms": `${speed}ms` } as React.CSSProperties}>
++      <main className="player flex items-center justify-center" style={stageStyle}>
+         <div className="flex flex-col items-center gap-4 text-white/80">
+           <LoaderCircle className="h-9 w-9 animate-spin" />
+           <p className="text-sm tracking-wide">Starting MallCast…</p>
+@@ -423,7 +639,7 @@ export default function DisplayPage() {
+ 
+   if (phase === "offline") {
+     return (
+-      <main className="player flex items-center justify-center">
++      <main className="player flex items-center justify-center" style={stageStyle}>
+         <div className="glass-strong max-w-md p-10 text-center text-white">
+           <WifiOff className="mx-auto h-10 w-10 text-warn" />
+           <h1 className="mt-4 text-2xl font-bold">Cannot reach MallCast</h1>
+@@ -444,11 +660,7 @@ export default function DisplayPage() {
+ 
+   if (phase === "pairing") {
+     return (
+-      <main
+-        className="player flex items-center justify-center"
+-        onClick={goFullscreen}
+-        style={{ "--t-ms": `${speed}ms` } as React.CSSProperties}
+-      >
++      <main className="player flex items-center justify-center" style={stageStyle}>
+         <div className="glass-strong max-w-xl p-10 text-center text-white sm:p-14">
+           <TvMinimal className="mx-auto h-10 w-10 text-accent" />
+           <h1 className="mt-4 text-2xl font-bold sm:text-3xl">Pair this screen</h1>
+@@ -469,7 +681,7 @@ export default function DisplayPage() {
+ 
+   if (phase === "empty") {
+     return (
+-      <main className="player flex items-center justify-center" onClick={goFullscreen}>
++      <main className="player flex items-center justify-center" style={stageStyle}>
+         <div className="glass-strong max-w-md p-10 text-center text-white">
+           <MonitorPlay className="mx-auto h-10 w-10 text-accent2" />
+           <h1 className="mt-4 text-2xl font-bold">{mallName || "This mall"}</h1>
+@@ -483,11 +695,7 @@ export default function DisplayPage() {
+   }
+ 
+   return (
+-    <main
+-      className="player"
+-      style={{ "--t-ms": `${speed}ms` } as React.CSSProperties}
+-      onClick={goFullscreen}
+-    >
++    <main className="player" style={stageStyle} onClick={goFullscreen}>
+       {layers.map((l) => (
+         <div
+           key={l.uid}
+@@ -501,14 +709,14 @@ export default function DisplayPage() {
+               autoPlay
+               playsInline
+               muted={muted || l.dir === "out"}
+-              onEnded={l.dir === "in" ? () => config && advance(config) : undefined}
++              onEnded={l.dir === "in" ? () => advance() : undefined}
+               onLoadedMetadata={
+                 l.dir === "in"
+                   ? (e) => {
+                       const d = e.currentTarget.duration
+                       if (Number.isFinite(d) && d > 0 && timerRef.current) {
+                         clearTimeout(timerRef.current)
+-                        timerRef.current = setTimeout(() => config && advance(config), Math.ceil(d * 1000) + 500)
++                        timerRef.current = setTimeout(() => advance(), Math.ceil(d * 1000) + 500)
+                       }
+                     }
+                   : undefined
+@@ -520,7 +728,7 @@ export default function DisplayPage() {
+                     }
+                   : undefined
+               }
+-              onError={l.dir === "in" ? () => config && advance(config) : undefined}
++              onError={l.dir === "in" ? () => advance() : undefined}
+             />
+           ) : (
+             // eslint-disable-next-line @next/next/no-img-element
+@@ -530,7 +738,7 @@ export default function DisplayPage() {
+               className={`media ${l.kb ? "kb" : ""}`}
+               style={l.kb ? ({ "--item-ms": `${l.item.duration * 1000}ms` } as React.CSSProperties) : undefined}
+               draggable={false}
+-              onError={l.dir === "in" ? () => config && advance(config) : undefined}
++              onError={l.dir === "in" ? () => advance() : undefined}
+             />
+           )}
+         </div>
+diff --git a/src/lib/version.ts b/src/lib/version.ts
+new file mode 100644
+index 0000000..bb0e7cd
+--- /dev/null
++++ b/src/lib/version.ts
+@@ -0,0 +1,83 @@
++// MallCast — deterministic playlist versioning.
++//
++// The TV boxes compare this version string to detect changes. It is a CONTENT
++// hash: it changes whenever anything that affects playback changes —
++//   • mall playback settings (duration, animation, speed, mute, clock, timezone, name)
++//   • playlist order / per-item overrides / items added or removed
++//   • banner data (name, type, url, active state, banner updatedAt)
++// unlike the old approach (playlist.updatedAt), which only changed when the
++// playlist builder itself saved — so banner and mall edits never reached the TVs.
++
++type VersionBanner = {
++  id: number
++  name: string
++  type: string
++  url: string
++  isActive: boolean
++  updatedAt: Date | string
++}
++
++type VersionItem = {
++  position: number
++  durationOverride: number | null
++  transitionOverride: string | null
++  banner: VersionBanner
++}
++
++type VersionMall = {
++  name: string
++  defaultDuration: number
++  transition: string
++  transitionSpeed: number
++  muted: boolean
++  showClock: boolean
++  timezone: string
++}
++
++/** FNV-1a 32-bit hash — fast, dependency-free, deterministic across runtimes. */
++function fnv1a(input: string, seed = 0x811c9dc5): string {
++  let h = seed >>> 0
++  for (let i = 0; i < input.length; i++) {
++    h ^= input.charCodeAt(i)
++    h = Math.imul(h, 0x01000193) >>> 0
++  }
++  return h.toString(16).padStart(8, "0")
++}
++
++/**
++ * Canonical version string for a mall's playback content.
++ * Two different hashes are concatenated (16 hex chars) to make collisions
++ * practically impossible. Format: "c1:<hash><hash>" — bump the prefix if the
++ * payload shape ever changes so all screens refresh once.
++ */
++export function computePlaylistVersion(mall: VersionMall, items: VersionItem[]): string {
++  const parts = [
++    "v2",
++    mall.name,
++    mall.defaultDuration,
++    mall.transition,
++    mall.transitionSpeed,
++    mall.muted ? 1 : 0,
++    mall.showClock ? 1 : 0,
++    mall.timezone,
++  ]
++  for (const item of items) {
++    parts.push(
++      [
++        item.position,
++        item.banner.id,
++        item.banner.name,
++        item.banner.type,
++        item.banner.url,
++        item.durationOverride ?? "",
++        item.transitionOverride ?? "",
++        item.banner.isActive ? 1 : 0,
++        typeof item.banner.updatedAt === "string"
++          ? item.banner.updatedAt
++          : item.banner.updatedAt.toISOString(),
++      ].join("~")
++    )
++  }
++  const payload = parts.join("|")
++  return `c1:${fnv1a(payload)}${fnv1a(payload, 0x9dc5811c)}`
++}
