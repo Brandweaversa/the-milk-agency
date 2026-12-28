@@ -612,12 +612,6 @@ export default function DisplayPage() {
     setFsHint(true)
     const hintTimer = setTimeout(() => setFsHint(false), 9000)
 
-    try {
-      navigator.serviceWorker?.register("/sw.js").catch(() => {})
-    } catch {
-      /* unsupported */
-    }
-
     return () => {
       document.removeEventListener("visibilitychange", onVis)
       document.removeEventListener("fullscreenchange", onFs)

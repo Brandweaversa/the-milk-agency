@@ -1,9 +1,17 @@
-/* MallCast display offline cache — best-effort caching of banner media */
-const CACHE = "mallcast-media-v1"
+/* MallCast PWA cache — network-first app navigation and best-effort media caching */
+const APP_CACHE = "mallcast-pwa-v1"
+const MEDIA_CACHE = "mallcast-media-v2"
+const OWNED_CACHE_PREFIXES = ["mallcast-pwa-", "mallcast-media-"]
 const MEDIA_RE = /\.(png|jpe?g|webp|gif|svg|mp4|webm|mov|m4v)(\?.*)?$/i
 
 self.addEventListener("install", (event) => {
-  self.skipWaiting()
+  event.waitUntil(
+    (async () => {
+      const cache = await caches.open(APP_CACHE)
+      await cache.add("/offline.html")
+      await self.skipWaiting()
+    })()
+  )
 })
 
 self.addEventListener("activate", (event) => {
@@ -11,7 +19,16 @@ self.addEventListener("activate", (event) => {
     (async () => {
       await self.clients.claim()
       const keys = await caches.keys()
-      await Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))
+      const currentCaches = new Set([APP_CACHE, MEDIA_CACHE])
+      await Promise.all(
+        keys
+          .filter(
+            (key) =>
+              OWNED_CACHE_PREFIXES.some((prefix) => key.startsWith(prefix)) &&
+              !currentCaches.has(key)
+          )
+          .map((key) => caches.delete(key))
+      )
     })()
   )
 })
@@ -20,6 +37,22 @@ self.addEventListener("fetch", (event) => {
   const req = event.request
   if (req.method !== "GET") return
   const url = new URL(req.url)
+
+  if (req.mode === "navigate" && url.origin === self.location.origin) {
+    event.respondWith(
+      (async () => {
+        try {
+          return await fetch(req)
+        } catch (error) {
+          const cached = await caches.open(APP_CACHE).then((cache) => cache.match("/offline.html"))
+          if (cached) return cached
+          throw error
+        }
+      })()
+    )
+    return
+  }
+
   const isMedia =
     MEDIA_RE.test(url.pathname) ||
     url.hostname.endsWith("vercel-storage.com") ||
@@ -29,22 +62,19 @@ self.addEventListener("fetch", (event) => {
 
   event.respondWith(
     (async () => {
-      const cache = await caches.open(CACHE)
+      const cache = await caches.open(MEDIA_CACHE)
       const hit = await cache.match(req)
       if (hit) return hit
-      try {
-        const res = await fetch(req)
-        if (res && (res.ok || res.type === "opaque")) {
-          try {
-            await cache.put(req, res.clone())
-          } catch {
-            /* opaque responses may not be cacheable — ignore */
-          }
+
+      const res = await fetch(req)
+      if (res.ok || res.type === "opaque") {
+        try {
+          await cache.put(req, res.clone())
+        } catch {
+          /* Some opaque responses cannot be cached. */
         }
-        return res
-      } catch (err) {
-        throw err
       }
+      return res
     })()
   )
 })
