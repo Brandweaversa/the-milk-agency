@@ -705,18 +705,20 @@ export default function DisplayPage() {
         className="player flex items-center justify-center"
         style={splashStyle}
       >
-        <div className="flex flex-col items-center gap-8 px-8 text-center">
+        <div className="flex flex-col items-center gap-8 px-8 text-center display-state-content display-boot-content">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={branding.splashIconUrl}
             alt=""
-            className="object-contain drop-shadow-[0_10px_40px_rgba(86,140,255,0.35)]"
+            className="object-contain drop-shadow-[0_10px_40px_rgba(86,140,255,0.35)] display-state-logo"
             style={{ width: branding.iconSize, height: branding.iconSize }}
             draggable={false}
           />
           <div>
-            <p className="text-3xl font-bold text-white sm:text-4xl">{branding.siteName}</p>
-            <p className="mt-4 inline-flex items-center gap-2 text-sm tracking-wide text-white/70">
+            <p className="text-3xl font-bold text-white sm:text-4xl display-state-title">
+              {branding.siteName}
+            </p>
+            <p className="mt-4 inline-flex items-center gap-2 text-sm tracking-wide text-white/70 display-state-copy">
               <LoaderCircle className="h-4 w-4 animate-spin" /> Starting…
             </p>
           </div>
@@ -728,24 +730,24 @@ export default function DisplayPage() {
   if (phase === "offline") {
     return (
       <main className="player flex items-center justify-center" style={splashStyle}>
-        <div className="glass-strong max-w-md p-10 text-center text-white">
+        <div className="glass-strong max-w-md p-10 text-center text-white display-state-content">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={branding.splashIconUrl}
             alt=""
-            className="mx-auto object-contain"
+            className="mx-auto object-contain display-state-logo"
             style={{ width: markSize, height: markSize }}
             draggable={false}
           />
-          <h1 className="mt-5 flex items-center justify-center gap-2 text-2xl font-bold">
+          <h1 className="mt-5 flex items-center justify-center gap-2 text-2xl font-bold display-state-title">
             <WifiOff className="h-6 w-6 text-warn" /> Cannot reach {branding.siteName}
           </h1>
-          <p className="mt-2 text-sm text-white/70">
+          <p className="mt-2 text-sm text-white/70 display-state-copy">
             Check the internet connection on this TV box. Playback will retry automatically every
             few seconds.
           </p>
           <button
-            className="g-btn g-btn-primary mt-6"
+            className="g-btn g-btn-primary mt-6 display-retry"
             onClick={() => register(pendingAckRef.current)}
           >
             <RefreshCw className="h-4 w-4" /> Retry now
@@ -758,24 +760,28 @@ export default function DisplayPage() {
   if (phase === "pairing") {
     return (
       <main className="player flex items-center justify-center" style={splashStyle}>
-        <div className="glass-strong max-w-xl p-10 text-center text-white sm:p-14">
+        <div className="glass-strong max-w-xl p-10 text-center text-white sm:p-14 display-state-content">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={branding.splashIconUrl}
             alt=""
-            className="mx-auto object-contain"
+            className="mx-auto object-contain display-state-logo"
             style={{ width: markSize, height: markSize }}
             draggable={false}
           />
-          <h1 className="mt-5 text-2xl font-bold sm:text-3xl">Pair this screen</h1>
-          <p className="mt-2 text-sm text-white/70">
+          <h1 className="mt-5 text-2xl font-bold sm:text-3xl display-state-title">
+            Pair this screen
+          </h1>
+          <p className="mt-2 text-sm text-white/70 display-state-copy">
             Assign this screen to a mall in the {branding.siteName} admin dashboard (Screens
             section) using this pairing code:
           </p>
-          <div className="mx-auto mt-7 w-fit rounded-2xl border border-white/25 bg-white/10 px-10 py-6 font-mono text-6xl font-bold tracking-[0.3em] text-white shadow-[0_0_40px_rgba(86,140,255,0.35)]">
+          <div
+            className="mx-auto mt-7 w-fit rounded-2xl border border-white/25 bg-white/10 px-10 py-6 font-mono text-6xl font-bold tracking-[0.3em] text-white shadow-[0_0_40px_rgba(86,140,255,0.35)] display-pairing-code"
+          >
             {pairingCode ?? "······"}
           </div>
-          <p className="mt-7 text-xs text-white/60">
+          <p className="mt-7 text-xs text-white/60 display-state-caption">
             Waiting for assignment — checking every few seconds. Screen ID: {deviceId?.slice(0, 8)}…
           </p>
         </div>
@@ -786,17 +792,19 @@ export default function DisplayPage() {
   if (phase === "empty") {
     return (
       <main className="player flex items-center justify-center" style={splashStyle}>
-        <div className="glass-strong max-w-md p-10 text-center text-white">
+        <div className="glass-strong max-w-md p-10 text-center text-white display-state-content">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={branding.splashIconUrl}
             alt=""
-            className="mx-auto object-contain"
+            className="mx-auto object-contain display-state-logo"
             style={{ width: markSize, height: markSize }}
             draggable={false}
           />
-          <h1 className="mt-5 text-2xl font-bold">{mallName || branding.siteName}</h1>
-          <p className="mt-2 text-sm text-white/70">
+          <h1 className="mt-5 text-2xl font-bold display-state-title">
+            {mallName || branding.siteName}
+          </h1>
+          <p className="mt-2 text-sm text-white/70 display-state-copy">
             No banners in this mall&apos;s playlist yet. Build the playlist in the admin dashboard
             and this screen starts playing automatically.
           </p>
