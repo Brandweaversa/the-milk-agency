@@ -26,6 +26,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={inter.variable}>
       <body className="min-h-dvh font-sans text-ink antialiased">
+        {/* Standalone baseline for legacy WebViews that cannot parse Tailwind utilities. */}
+        {/* eslint-disable-next-line @next/next/no-css-tags */}
+        <link rel="stylesheet" href="/app-fallback.css" precedence="default" />
         <div className="app-bg" aria-hidden />
         {children}
       </body>
