@@ -17,7 +17,6 @@
     .choice strong { display: block; font-size: 21px; margin-bottom: 7px; }
     .choice span { display: block; color: #c4c9d8; font-size: 15px; line-height: 1.4; }
     .choice.primary { background: #263d91; border-color: #536dc8; }
-    .choice.offline { background: #087f5b; border: 3px solid #55e6ad; box-shadow: 0 0 0 4px rgba(85,230,173,.16); padding: 28px 20px; margin: 18px 0 24px; }\n    .choice.offline strong { font-size: 25px; }\n    .choice.offline span { color: #e4fff5; font-size: 16px; }\n    .tag { display: inline-block !important; width: auto; margin: 0 auto 10px; padding: 5px 11px; border-radius: 20px; background: #d4ffed; color: #07583f !important; font-size: 12px !important; font-weight: bold; letter-spacing: .5px; }
     .hint { color: #929bb5; font-size: 13px; line-height: 1.5; margin-top: 28px; }
   </style>
 </head>
@@ -26,7 +25,7 @@
     <img class="logo" src="/mallcast-icon.svg" alt="MallCast">
     <h1>MallCast</h1>
     <p class="intro">Mall digital signage and screen management.</p>
-    <a class="choice offline" href="/offline-tv.html">\n      <span class="tag">USB • OFFLINE PLAYBACK</span>\n      <strong>Offline USB Setup</strong>\n      <span>Tap here to import images and videos from a USB drive and play them on this TV without internet.</span>\n    </a>\n    <a class="choice primary" href="/login">
+    <a class="choice primary" href="/login">
       <strong>Admin Login</strong>
       <span>Sign in to manage malls, screens and playlists.</span>
     </a>
@@ -34,11 +33,7 @@
       <strong>TV Screen</strong>
       <span>Open this device as a digital signage display.</span>
     </a>
-    <a class="choice offline" href="/offline-tv.html">
-      <strong>Offline USB Setup</strong>
-      <span>Import images and videos from USB and play them locally without internet.</span>
-    </a>
     <p class="hint">For the best online management experience, use a current browser on a phone or computer.</p>
   </main>
-  <script>if ("serviceWorker" in navigator) { window.addEventListener("load", function () { navigator.serviceWorker.register("/sw.js", {scope:"/"}).catch(function () {}); }); }</script>\n</body>
+</body>
 </html>
