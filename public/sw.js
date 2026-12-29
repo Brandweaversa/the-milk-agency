@@ -8,7 +8,7 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(APP_CACHE)
-      await cache.addAll(["/offline.html", "/offline-tv.html", "/home-tv.html", "/mallcast-icon.svg"])
+      await cache.add("/offline.html")
       await self.skipWaiting()
     })()
   )
