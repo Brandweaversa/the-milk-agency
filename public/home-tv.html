@@ -40,5 +40,5 @@
     </a>
     <p class="hint">For the best online management experience, use a current browser on a phone or computer.</p>
   </main>
-</body>
+  <script>if ("serviceWorker" in navigator) { window.addEventListener("load", function () { navigator.serviceWorker.register("/sw.js", {scope:"/"}).catch(function () {}); }); }</script>\n</body>
 </html>
