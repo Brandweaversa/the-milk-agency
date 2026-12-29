@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.vercel.the_milk_agency.twa",
+        "sha256_cert_fingerprints": ["FA:70:E5:F8:30:20:00:BE:8D:BE:07:E6:D0:C6:18:6D:53:7E:54:C3:79:2C:39:F9:99:B9:FA:33:89:A2:0C:2C"]
+      }
+    }]
