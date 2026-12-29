@@ -10,6 +10,12 @@ export default auth((req) => {
   const chromeMatch = userAgent.match(/(?:Chrome|CriOS)\/(\d+)/)
   const oldChrome = chromeMatch ? Number(chromeMatch[1]) < 111 : false
 
+  // Serve a lightweight home page to legacy browsers that cannot run the modern app shell.
+  // A rewrite keeps the public start URL at / for installed app launches.
+  if (path === "/" && oldChrome) {
+    return NextResponse.rewrite(new URL("/home-tv.html", req.url))
+  }
+
   // Route legacy TV browsers to the standalone compatibility player.
   // Modern browsers continue using the full React display page.
   if (path === "/display" && oldChrome) {
@@ -27,5 +33,5 @@ export default auth((req) => {
 })
 
 export const config = {
-  matcher: ["/display", "/admin/:path*", "/api/admin/:path*"],
+  matcher: ["/", "/display", "/admin/:path*", "/api/admin/:path*"],
 }
