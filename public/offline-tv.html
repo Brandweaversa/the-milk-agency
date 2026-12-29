@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#0b1026">
+<title>MallCast Offline</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#0b1026;color:#fff;font:16px Arial,sans-serif}
+header{padding:18px 20px;background:#111a36;border-bottom:1px solid #303b60}h1{margin:0;font-size:25px}header p{margin:6px 0 0;color:#b8c1d8;font-size:13px}
+main{max-width:900px;margin:0 auto;padding:18px}.panel{background:#151f3e;border:1px solid #354365;border-radius:12px;padding:16px;margin-bottom:14px}
+h2{font-size:18px;margin:0 0 12px}.muted{color:#b8c1d8;font-size:13px;line-height:1.5}
+button,.pick{display:inline-block;border:0;border-radius:8px;padding:12px 15px;margin:5px 4px 5px 0;background:#314b9d;color:#fff;font-weight:bold;font-size:14px;text-decoration:none;cursor:pointer}
+button.secondary{background:#29334f}button.danger{background:#803b4b}button:disabled{opacity:.45}
+input[type=file]{display:none}input[type=number]{width:75px;padding:8px;border-radius:6px;border:1px solid #596585;background:#0b1430;color:white}
+#items{padding:0;margin:0;list-style:none}.item{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid #303b60}.thumb{width:72px;height:48px;object-fit:cover;background:#000;border-radius:5px}.name{flex:1;min-width:0;overflow-wrap:anywhere;font-size:14px}.actions{white-space:nowrap}.actions button{padding:8px 10px;margin:2px;font-size:12px}
+#screen{display:none;position:fixed;inset:0;background:#000;z-index:10}#screen img,#screen video{width:100%;height:100%;object-fit:contain;background:#000}#exit{position:absolute;top:12px;right:12px;z-index:12;background:rgba(0,0,0,.65)}
+#empty{padding:16px;text-align:center;color:#b8c1d8}#status{font-size:13px;color:#aebada;margin-top:8px}
+</style>
+</head>
+<body>
+<header><h1>MallCast · Offline Setup</h1><p>Import media from USB and play it locally. No server or internet requests are made by this page.</p></header>
+<main>
+<section class="panel">
+<h2>1. Import from USB</h2>
+<p class="muted">Connect your USB drive to the TV box, tap Choose files, then select images and MP4 videos. You can select multiple files. Keep the USB connected until the import finishes.</p>
+<label class="pick" for="files">Choose files from USB</label>
+<input id="files" type="file" accept="image/*,video/mp4,video/webm,video/quicktime" multiple>
+<button class="secondary" id="clear">Clear all media</button>
+<div id="status">Opening local library…</div>
+</section>
+<section class="panel">
+<h2>2. Local playlist</h2>
+<p class="muted">Reorder items with the arrows. Set image duration in seconds. Videos play to the end.</p>
+<ul id="items"></ul>
+<div id="empty">No media imported yet.</div>
+</section>
+<section class="panel">
+<h2>3. Playback</h2>
+<p class="muted">Your media and playlist are saved on this TV box and remain available after restarting the browser, provided app data is not cleared.</p>
+<button id="play">Play offline playlist</button>
+<button class="secondary" id="stop">Stop playback</button>
+</section>
+</main>
+<div id="screen"><button id="exit">Exit playback</button><div id="media"></div></div>
+<script>
+(function(){
+var db=null,items=[],index=0,timer=null,urls=[];
+var status=document.getElementById('status'),list=document.getElementById('items'),empty=document.getElementById('empty');
+function say(s){status.innerHTML=s}
+function openDB(){
+return new Promise(function(resolve,reject){
+var req=indexedDB.open('MallCastOfflineLibrary',1);
+req.onupgradeneeded=function(){var d=req.result;if(!d.objectStoreNames.contains('media'))d.createObjectStore('media',{keyPath:'id',autoIncrement:true});};
+req.onsuccess=function(){db=req.result;resolve();};req.onerror=function(){reject(req.error||new Error('Could not open local storage'));};
+});
+}
+function transaction(mode,fn){return new Promise(function(resolve,reject){var tx=db.transaction('media',mode),store=tx.objectStore('media'),result;try{result=fn(store);}catch(e){reject(e);return;}tx.oncomplete=function(){resolve(result&&result.result!==undefined?result.result:result);};tx.onerror=function(){reject(tx.error);};});}
+function all(){return new Promise(function(resolve,reject){var req=db.transaction('media','readonly').objectStore('media').getAll();req.onsuccess=function(){resolve(req.result||[]);};req.onerror=function(){reject(req.error);};});}
+function saveOrder(){return transaction('readwrite',function(s){items.forEach(function(x,i){x.position=i;s.put(x);});});}
+function render(){
+list.innerHTML='';empty.style.display=items.length?'none':'block';
+items.forEach(function(item,i){
+var li=document.createElement('li');li.className='item';
+var thumb=document.createElement('div');thumb.className='thumb';thumb.style.background='#080d1d';
+var name=document.createElement('div');name.className='name';name.textContent=item.name+' · '+item.type;
+var actions=document.createElement('div');actions.className='actions';
+function btn(label,fn,cls){var b=document.createElement('button');b.textContent=label;b.className=cls||'secondary';b.onclick=fn;actions.appendChild(b);}
+btn('↑',function(){if(i){var t=items[i-1];items[i-1]=items[i];items[i]=t;saveOrder().then(render);}});
+btn('↓',function(){if(i<items.length-1){var t=items[i+1];items[i+1]=items[i];items[i]=t;saveOrder().then(render);}});
+btn('−',function(){transaction('readwrite',function(s){s.delete(item.id);}).then(function(){items.splice(i,1);render();});},'danger');
+if(item.type==='image'){var dur=document.createElement('input');dur.type='number';dur.min='2';dur.max='3600';dur.value=item.duration||10;dur.title='Image duration seconds';dur.onchange=function(){item.duration=Math.max(2,Math.min(3600,Number(dur.value)||10));transaction('readwrite',function(s){s.put(item);});};actions.appendChild(dur);}
+li.appendChild(thumb);li.appendChild(name);li.appendChild(actions);list.appendChild(li);
+});
+}
+function load(){return all().then(function(a){items=a.sort(function(x,y){return (x.position||0)-(y.position||0);});render();say(items.length+' media item(s) stored on this TV box.');});}
+document.getElementById('files').onchange=function(e){
+var files=Array.prototype.slice.call(e.target.files||[]);if(!files.length)return;
+say('Importing '+files.length+' file(s)…');
+var chain=Promise.resolve();
+files.forEach(function(file){chain=chain.then(function(){return transaction('readwrite',function(s){s.add({name:file.name,type:file.type.indexOf('video/')===0?'video':'image',mime:file.type||'',blob:file,duration:10,position:items.length+files.indexOf(file)});});});});
+chain.then(load).then(function(){say('Import complete. '+items.length+' item(s) saved locally.');}).catch(function(err){say('Import error: '+err.message);});
+e.target.value='';
+};
+document.getElementById('clear').onclick=function(){if(!confirm('Delete all locally imported media?'))return;transaction('readwrite',function(s){s.clear();}).then(load);};
+function stop(){if(timer)clearTimeout(timer);timer=null;var m=document.getElementById('media');m.innerHTML='';urls.forEach(function(u){URL.revokeObjectURL(u);});urls=[];document.getElementById('screen').style.display='none';}
+function next(){if(timer)clearTimeout(timer);timer=null;index=(index+1)%items.length;show();}
+function show(){
+if(!items.length)return stop();
+var item=items[index],host=document.getElementById('media');host.innerHTML='';
+var url=URL.createObjectURL(item.blob);urls.push(url);
+var el=document.createElement(item.type==='video'?'video':'img');
+el.src=url;if(item.type==='video'){el.autoplay=true;el.muted=true;el.setAttribute('playsinline','playsinline');el.onended=next;el.onerror=next;el.play();timer=setTimeout(next,Math.max(30,Number(item.blob.size?3600:30))*1000);}else{el.onerror=next;timer=setTimeout(next,Math.max(2,Number(item.duration)||10)*1000);}
+host.appendChild(el);
+}
+document.getElementById('play').onclick=function(){if(!items.length){say('Import at least one image or video first.');return;}index=0;document.getElementById('screen').style.display='block';show();};
+document.getElementById('stop').onclick=stop;document.getElementById('exit').onclick=stop;
+openDB().then(load).catch(function(e){say('Local storage unavailable: '+e.message);});
+}());
+</script>
+</body>
+</html>
