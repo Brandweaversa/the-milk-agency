@@ -17,6 +17,7 @@
     .choice strong { display: block; font-size: 21px; margin-bottom: 7px; }
     .choice span { display: block; color: #c4c9d8; font-size: 15px; line-height: 1.4; }
     .choice.primary { background: #263d91; border-color: #536dc8; }
+    .choice.offline { background: #174b45; border-color: #347e70; }
     .hint { color: #929bb5; font-size: 13px; line-height: 1.5; margin-top: 28px; }
   </style>
 </head>
@@ -33,7 +34,11 @@
       <strong>TV Screen</strong>
       <span>Open this device as a digital signage display.</span>
     </a>
-    <p class="hint">For the best management experience, use a current browser on a phone or computer.</p>
+    <a class="choice offline" href="/offline-tv.html">
+      <strong>Offline USB Setup</strong>
+      <span>Import images and videos from USB and play them locally without internet.</span>
+    </a>
+    <p class="hint">For the best online management experience, use a current browser on a phone or computer.</p>
   </main>
 </body>
 </html>
